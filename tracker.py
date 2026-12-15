@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Hierarchical evidence tracker, v1.4.5.
+Hierarchical evidence tracker, v1.4.6.
 
 A minimal scalar tracker: a ladder of levels t0 to t6, an evidence
 status per level, and a gate that blocks closure on a simulated,
@@ -139,10 +139,57 @@ def normalize_levels(levels):
     return [level_parts(row) for row in levels]
 
 
+def _link_relation_problem(rows, a, b):
+    """Central relation validation for one link (v1.4.6, sixth
+    audit). Returns (kind, message): kind None for a closing
+    correlation inside one system, "nonclosing" for a marked
+    analogy/hypothesis link, "invalid" for a relation claim the
+    data model refuses (correlation across systems, unnamed
+    system, unknown relation, origin mid-chain). The relation
+    is read from the upper level of the pair, so bottom-up and
+    top-down callers judge the same link. verdict,
+    admissibility, precision_profile and veto_decision all
+    consume this one result, so no per-link output can call
+    admissible what the global verdict rejects."""
+    by_t = {row[0]: row for row in rows}
+    lo, hi = min(a, b), max(a, b)
+    if lo not in by_t or hi not in by_t:
+        return ("invalid",
+                f"link t{a}->t{b} names a level not in the chain")
+    lower, upper = by_t[lo], by_t[hi]
+    # Relation lives on the destination row in chain order:
+    # the upper level bottom-up, the lower level top-down.
+    order = {row[0]: i for i, row in enumerate(rows)}
+    destination = upper if order[hi] > order[lo] else lower
+    relation = destination[7]
+    for row in (lower, upper):
+        if not isinstance(row[6], str) or not row[6].strip():
+            return ("invalid", f"level t{row[0]} has no system_id")
+    if relation not in RELATION_TYPES:
+        return ("invalid",
+                f"level t{destination[0]} relation {relation!r} is not "
+                f"in {sorted(RELATION_TYPES)}")
+    if relation == "origin":
+        return ("invalid",
+                f"level t{destination[0]} claims origin mid-chain")
+    if relation == "correlation" and lower[6] != upper[6]:
+        return ("invalid",
+                f"link t{lo}->t{hi} claims correlation "
+                f"across systems {lower[6]!r} and {upper[6]!r}; "
+                f"correlation counts only inside the same system, "
+                f"resemblance across systems is analogy")
+    if relation not in CLOSING_RELATIONS:
+        return ("nonclosing",
+                f"{relation} link, not correlation in one system")
+    return (None, None)
+
+
 def _system_relation_problem(levels):
     """None, or a problem string. Correlation across different
     system_id values, an unnamed system, or an unknown relation
-    type fails closed."""
+    type fails closed. Per-link judgement is delegated to
+    _link_relation_problem (v1.4.6), the same function the
+    per-link outputs consume."""
     rows = normalize_levels(levels)
     labels = [row[1] for row in rows]
     for label in labels:
@@ -166,14 +213,10 @@ def _system_relation_problem(levels):
                         f"{relation!r} is not 'origin'; the chain "
                         f"origin is declared, never assumed")
             continue
-        prev = rows[i - 1]
-        if relation == "origin":
-            return f"level t{row[0]} claims origin mid-chain"
-        if relation == "correlation" and system_id != prev[6]:
-            return (f"link t{prev[0]}->t{row[0]} claims correlation "
-                    f"across systems {prev[6]!r} and {system_id!r}; "
-                    f"correlation counts only inside the same system, "
-                    f"resemblance across systems is analogy")
+        kind, message = _link_relation_problem(
+            rows, rows[i - 1][0], row[0])
+        if kind == "invalid":
+            return message
     return None
 
 
@@ -626,8 +669,16 @@ def precision_profile(levels, links):
         print(f"    t={t} {label:14s} "
               f"occurrence={occurrence.get(status, 'none (no profile entry)'):12s} "
               f"state={st}")
+    rows = normalize_levels(levels)
     for a, b, r in links:
         sa, sb = by_t[a][2], by_t[b][2]
+        rel_kind, rel_msg = _link_relation_problem(rows, a, b)
+        if rel_kind is not None:
+            # v1.4.6: analogy/hypothesis and invalid relation
+            # claims never print compatible participation.
+            print(f"    link t{a}->t{b}: participation="
+                  f"none ({rel_msg}; not participation)")
+            continue
         # Participation derives from worst_link_status
         # (v1.3.6, Gemini audit), like admissibility: no
         # permissive "compatible" default. "compatible" is
@@ -700,6 +751,16 @@ def admissibility(levels, a, b, resonance_value):
     never inherits it. resonance_value is a diagnostic since
     v1.4.5 and decides nothing here."""
     (la, ra, sa), (lb, rb, sb) = _link_statuses(levels, a, b)
+    rel_kind, rel_msg = _link_relation_problem(
+        normalize_levels(levels), a, b)
+    if rel_kind == "invalid":
+        # v1.4.6: the per-link output obeys the same relation
+        # validation as the global verdict. A correlation
+        # claimed across systems is never admissible here.
+        return {"occurrence": f"restricted ({rel_msg})",
+                "participation": "insufficient (invalid relation "
+                                 "claim is not participation)",
+                "causal": "insufficient"}
     worst = worst_link_status(sa, sb)
     if worst == "unregistered":
         return {"occurrence": "insufficient (unregistered status, "
@@ -729,10 +790,13 @@ def admissibility(levels, a, b, resonance_value):
                     "participation": "restricted",
                     "causal": "insufficient"}
         if worst == "reproduced_author_code":
+            part = ("restricted (compatible, mechanism not "
+                    "demonstrated)" if rel_kind is None else
+                    "insufficient (analogy/hypothesis "
+                    "is not participation)")
             return {"occurrence": "restricted (reproduced under "
                                   "author code, not measured)",
-                    "participation": "restricted (compatible, "
-                                     "mechanism not demonstrated)",
+                    "participation": part,
                     "causal": "insufficient"}
         # Generic severity-1 band (v1.3.8, DeepSeek 1c): the
         # concrete label, restricted — never admissible and
@@ -741,10 +805,8 @@ def admissibility(levels, a, b, resonance_value):
                               f"severity-1 status, not measured)",
                 "participation": "restricted",
                 "causal": "insufficient"}
-    _rows = {r[0]: r for r in normalize_levels(levels)}
-    if _rows[b][7] not in CLOSING_RELATIONS:
-        return {"occurrence": f"restricted ({_rows[b][7]} link, "
-                              f"not correlation in one system)",
+    if rel_kind == "nonclosing":
+        return {"occurrence": f"restricted ({rel_msg})",
                 "participation": "insufficient (analogy/hypothesis "
                                  "is not participation)",
                 "causal": "insufficient"}
@@ -843,6 +905,10 @@ def veto_decision(levels, a, b, resonance_value):
     Decided by severity band (v1.3.8), concrete label named
     for a non-canonical status in its band."""
     (la, ra, sa), (lb, rb, sb) = _link_statuses(levels, a, b)
+    rel_kind, rel_msg = _link_relation_problem(
+        normalize_levels(levels), a, b)
+    if rel_kind == "invalid":
+        return (f"SUSPENSION ({rel_msg}; inference preserved)")
     # Derived from STATUS_SEVERITY (v1.3.5 fix A): worst end
     # decides; unregistered suspends, never "no objection".
     worst = worst_link_status(sa, sb)  # diagnostic resonance
@@ -869,6 +935,8 @@ def veto_decision(levels, a, b, resonance_value):
                     "measured; proceeds restricted)")
         return (f"OBJECTION ({worst} end, severity-1 status, "
                 f"not measured; proceeds restricted)")
+    if rel_kind == "nonclosing":
+        return (f"OBJECTION ({rel_msg}; proceeds restricted)")
     return "NO_OBJECTION_DETECTED (not a truth certificate)"
 
 
@@ -1113,7 +1181,10 @@ class Nucleus:
     def register_level(self, label, status):
         """Initial registration only (v1.4.5). Registering an
         existing label raises instead of mutating its status;
-        changing a registered level goes through promote()."""
+        changing a registered level goes through promote().
+        A label registered here without a materialised level
+        record carries state only and is not promotable
+        (v1.4.6): promote() requires exactly one record."""
         if label in self._state:
             raise ValueError(
                 f"level {label!r} is already registered with "
@@ -1236,16 +1307,24 @@ class Nucleus:
                            "author-code reproduction as evidence")
         matching = [row for row in self._levels
                     if row[1] == level_label]
-        if len(matching) > 1:
+        if len(matching) != 1:
+            # v1.4.6 (sixth audit): zero records is a ghost
+            # promotion. A state entry from register_level
+            # without a materialised level record cannot be
+            # promoted; success requires updating exactly one
+            # record, never none.
             self.ledger.append(
                 "REJECTED_PROMOTION",
-                f"{level_label} {old}->{new} (duplicate records)")
-            return False, (f"{len(matching)} records carry label "
-                           f"{level_label!r}; promotion hits "
-                           f"exactly one record or none")
+                f"{level_label} {old}->{new} "
+                f"({len(matching)} materialised records)")
+            return False, (f"{len(matching)} materialised records "
+                           f"carry label {level_label!r}; "
+                           f"promotion requires exactly one "
+                           f"record and updates it, a registered "
+                           f"state without a record is not "
+                           f"promotable")
         self._state[level_label] = new
-        if matching:
-            matching[0][4] = new
+        matching[0][4] = new
         self.ledger.append("PROMOTION",
                            f"{level_label} {old}->{new} ({evidence_kind})")
         return True, "promoted, state updated and registered"
@@ -1697,7 +1776,7 @@ def show_adversarial_controls_v139():
     import contextlib
     import io
     global KNOWN_STATUSES, WEAK_BASE, WEAK_REACH, CANONICAL_STATUSES
-    print("\n=== Adversarial controls v1.4.5 (SYNTHETIC — not data) ===")
+    print("\n=== Adversarial controls v1.4.6 (SYNTHETIC — not data) ===")
     saved = (dict(STATUS_SEVERITY), set(KNOWN_STATUSES),
              set(WEAK_BASE), set(WEAK_REACH),
              frozenset(CANONICAL_STATUSES))
@@ -1993,7 +2072,7 @@ def show_adversarial_controls_v139():
         STATUS_SEVERITY.clear(); STATUS_SEVERITY.update(saved[0])
         KNOWN_STATUSES, WEAK_BASE, WEAK_REACH = saved[1], saved[2], saved[3]
         CANONICAL_STATUSES = saved[4]
-    print(f"  Adversarial controls v1.4.5: {checks} checks executed, "
+    print(f"  Adversarial controls v1.4.6: {checks} checks executed, "
           f"all passing; severity table restored "
           f"({sorted(STATUS_SEVERITY)}).")
     return checks
@@ -2004,7 +2083,7 @@ def show_adversarial_controls_v139():
 # over random roots is quoted from a one-off measurement; closes
 # when the program can regenerate it on demand.
 def main():
-    print("Hierarchical evidence tracker — v1.4.5 (chip geometry, no raw data)")
+    print("Hierarchical evidence tracker — v1.4.6 (chip geometry, no raw data)")
     print("1024D binary hypervectors, diagnostic threshold 0.676, chain by bundling.")
     print("v1.3: governance layer added (HSDM skeleton); verdicts unchanged.")
     print(f"  {GATE_LINE}")
@@ -2050,7 +2129,7 @@ def main():
     show_adversarial_controls_v139()
     print("  Test G (model) numbers: responders +1.06 open vs +0.34 naloxone")
     print("  (-68%); same suggestion, +1.06 responders vs -0.92 nocebo-leaning.")
-    print("\nv1.4.5: legacy rows fail closed without inherited identity, register_level is initial registration only, duplicate labels rejected, resonance out of the gate as a secondary diagnostic after the isolated ablation. Case A stays TRACKING GAP, analogy links marked, never sold as one system.")
+    print("\nv1.4.6: one central relation validation consumed by verdict, admissibility, precision profile and veto, so a correlation claimed across systems is never admissible per link; promotion requires exactly one materialised record, ghost promotions rejected. Case A stays TRACKING GAP, analogy links marked, never sold as one system.")
     print("What governance adds: admissibility per claim (a measured")
     print("signature is admissible for occurrence, restricted for")
     print("participation, insufficient for causality), a competing-")

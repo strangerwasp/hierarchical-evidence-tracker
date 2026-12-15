@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.4.6, 2026-12-15
+
+Sixth adversarial audit defects closed. Relation validation is
+centralised in one function consumed by the global verdict,
+admissibility, the precision profile and the veto, so a
+correlation claimed across systems is never admissible per link
+and analogy never prints compatible participation. The CLI JSON
+report no longer mixes a closed verdict with an admissible first
+link. Promotion requires exactly one materialised record; zero
+records is a ghost promotion and is rejected, and a state entry
+from register_level without a record is not promotable. The three
+adversarial tests were written before the fix and failed on
+v1.4.5. Verdict diff against v1.4.5: every built-in verdict
+outcome identical. Named output changes: analogy links in the
+built-in cases now print participation none in the precision
+profile, objection in the veto where they printed no objection,
+and insufficient participation in admissibility where they
+printed restricted compatible. 23 unit tests pass, normal and
+under python -O; 71 adversarial checks and 7 invariants pass.
+
 ## v1.4.5, 2026-12-15
 
 Fifth adversarial audit bypasses closed, resonance decided by

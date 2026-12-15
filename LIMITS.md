@@ -28,11 +28,14 @@ statuses across a ladder of levels. It does not measure the world.
   that correlation stays inside one declared system_id, that
   analogy never closes, that the first level declares origin,
   and that labels are unique. A row without system_id fails
-  closed. It cannot verify that two levels really belong to the
-  system they name.
+  closed. One central relation validation feeds the verdict and
+  every per-link output, so no link reads admissible where the
+  verdict rejects its relation claim. It cannot verify that two
+  levels really belong to the system they name.
 - Promotion authority inside one process is a convention, not
-  authentication. The nucleus checks state and evidence kind;
-  it does not verify the evidence document behind the kind.
+  authentication. The nucleus checks state and evidence kind and
+  requires exactly one materialised record per promotion. It does
+  not verify the evidence document behind the kind.
 - The base of the built-in ladder stays open. The bottleneck is
   data at the lowest levels, not governance.
 

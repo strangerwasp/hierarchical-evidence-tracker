@@ -214,3 +214,61 @@ class TestV145Adversarial(unittest.TestCase):
         self.assertEqual(adm["occurrence"], "admissible")
         veto = tracker.veto_decision(levels, 2, 3, 0.500)
         self.assertTrue(veto.startswith("NO_OBJECTION"), veto)
+
+
+class TestV146Adversarial(unittest.TestCase):
+    """Sixth audit defects, written before the fix."""
+
+    def _levels(self, systems=None, relations=None, status="measured"):
+        systems = systems or ["sys"] * 7
+        relations = relations or ["origin"] + ["correlation"] * 6
+        return [(t, f"level{t}", f"ROOT_{t}", "field", status,
+                 "evidence", systems[t], relations[t]) for t in range(7)]
+
+    def test_cross_system_correlation_never_admissible_per_link(self):
+        levels = self._levels(
+            systems=["tubulin"] + ["QT45"] * 6)
+        _s, links = tracker.build_chain(levels)
+        verdict, _r = tracker.verdict(levels, links)
+        self.assertTrue(verdict.startswith("TRACKING GAP"))
+        adm = tracker.admissibility(levels, 0, 1, 0.9)
+        self.assertNotEqual(adm["occurrence"], "admissible")
+        self.assertIn("system", adm["occurrence"].lower())
+        self.assertNotIn("compatible", adm["participation"])
+        veto = tracker.veto_decision(levels, 0, 1, 0.9)
+        self.assertFalse(veto.startswith("NO_OBJECTION"), veto)
+        # CLI JSON must not mix a closed verdict with an
+        # admissible first link.
+        report = cli.audit("cross", levels)
+        self.assertTrue(report["verdict"].startswith("TRACKING GAP"))
+        first = report["governance_links"][0]
+        self.assertNotEqual(first["occurrence"], "admissible")
+        self.assertIn("system", first["occurrence"].lower())
+
+    def test_analogy_participation_never_compatible(self):
+        import contextlib
+        import io
+        levels = self._levels(
+            systems=["a", "b", "b", "b", "b", "b", "b"],
+            relations=["origin", "analogy"] + ["correlation"] * 5)
+        _s, links = tracker.build_chain(levels)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            tracker.precision_profile(levels, links)
+        out = buf.getvalue()
+        link0 = [ln for ln in out.splitlines() if "link t0->t1" in ln]
+        self.assertEqual(len(link0), 1)
+        self.assertNotIn("compatible", link0[0])
+        self.assertIn("analogy", link0[0].lower())
+        veto = tracker.veto_decision(levels, 0, 1, 0.9)
+        self.assertFalse(veto.startswith("NO_OBJECTION"), veto)
+
+    def test_ghost_promotion_rejected(self):
+        nucleus = tracker.Nucleus(tracker.Ledger())
+        nucleus.register_level("ghost", "reported")
+        ok, msg = nucleus.promote("nucleus", "ghost", "reported",
+                                  "measured", "direct_measurement")
+        self.assertFalse(ok, msg)
+        self.assertEqual(nucleus.status_of("ghost"), "reported")
+        kinds = [e["kind"] for e in nucleus.ledger.entries()]
+        self.assertNotIn("PROMOTION", kinds)
