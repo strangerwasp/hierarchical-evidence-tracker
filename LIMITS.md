@@ -22,6 +22,13 @@ statuses across a ladder of levels. It does not measure the world.
   Registration was opt-in per item. They are not a validation
   sample, and no blind evaluation against independent assessors
   has been run.
+- System identity is declared, like status. The code enforces
+  that correlation stays inside one declared system_id and that
+  analogy never closes. It cannot verify that two levels really
+  belong to the system they name.
+- Promotion authority inside one process is a convention, not
+  authentication. The nucleus checks state and evidence kind;
+  it does not verify the evidence document behind the kind.
 - The base of the built-in ladder stays open. The bottleneck is
   data at the lowest levels, not governance.
 

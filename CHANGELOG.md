@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.4.4, 2026-12-15
+
+Rule and implementation correspondence, from the fourth
+adversarial audit. System identity and typed relations are in
+the data model: correlation only inside the same system_id,
+analogy and hypothesis marked and never closing. The built-in
+ladder is a ladder of branches with analogy links, not one
+system. Promotion updates effective state and checks the level
+exists and the origin is its current status. The CLI rejects
+bool, float and string level ids instead of coercing them.
+Adversarial checks are active checks, not assert statements, so
+they still fail under python -O. The documented competing
+explanation is case data supplied to the hypothesis tree, not a
+name branch in the rule. Expectation and placebo indicators are
+named as indicators; will itself is not measured. The resonance
+ablation ships in the repository as ablation.py and ABLATION.md.
+Verdict diff against v1.4.3: every built-in verdict keeps its
+outcome. Two named text changes: top-down reach now reads
+PLACEBO INDICATOR REACHES, and the measured-to-measured analogy
+link t2->t3 in Case A is restricted occurrence, no longer
+admissible, because analogy is not correlation in one system.
+
 ## v1.4.3, 2026-12-15
 
 Resonance threshold recalibrated. The null is three numbers, each

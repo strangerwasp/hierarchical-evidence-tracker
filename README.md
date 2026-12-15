@@ -9,7 +9,7 @@ probability. Inference is an explicit state. The instrument can
 reject its own builder's interpretation: a chain favourable to the
 author's theory on a weak base returns TRACKING GAP.
 
-Version 1.4.3. Python 3, standard library only. No install step.
+Version 1.4.4. Python 3, standard library only. No install step.
 
 ## Run it
 
@@ -25,6 +25,12 @@ Audit your own case from JSON:
 Tests, one command:
 
     python3 -m unittest -v
+
+Resonance ablation, four systems on the same inputs:
+
+    python3 ablation.py
+
+See ABLATION.md for what it shows and what it does not.
 
 ## One complete example
 
@@ -47,14 +53,24 @@ Expected output, abridged:
       ...
     VERDICT: TRACKING GAP — base SIMULATED, not measured
 
-The links hold and the verdict still closes. That is the gate: a
-measured top does not close a chain over a simulated base.
+The links hold and the gate still does not close. That is the
+gate: a measured top does not close a chain over a simulated base.
 
 The control, `examples/intact-control.json`, declares every level
 measured and returns COHERENT. COHERENT is a structural verdict
 over declared statuses. It grants neither admissible occurrence on
 every link nor participation or causality. Those are separate
 per-link outputs, printed by the CLI.
+
+## System identity and relations
+
+Each level names a `system_id` and a `relation` to the previous
+level: `origin` for t0, then `correlation`, `analogy` or
+`hypothesis`. Correlation counts only inside the same system; a
+correlation claim across systems fails closed. Analogy and
+hypothesis links are marked and never close the gate, however
+measured the ends look. The built-in ladder mixes branches, so
+its links are marked analogy, not sold as one system.
 
 ## Status vocabulary
 

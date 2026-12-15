@@ -1,1 +1,75 @@
-{"levels":[{"evidence":"simulation, no direct measurement","field":"collective mode, model only","label":"quantum","root":"EXAMPLE_QUANTUM_MODE","status":"simulated","t":0},{"evidence":"published structure","field":"structure solved","label":"atomic","root":"EXAMPLE_ATOMIC_STRUCTURE","status":"measured","t":1},{"evidence":"published assay","field":"activity assayed","label":"molecular","root":"EXAMPLE_MOLECULE","status":"measured","t":2},{"evidence":"published sequence","field":"sequence known","label":"genomic/DNA","root":"EXAMPLE_GENOME","status":"measured","t":3},{"evidence":"author code, author data, author choices","field":"response observed in author code run","label":"cellular","root":"EXAMPLE_CELL","status":"reproduced_author_code","t":4},{"evidence":"published detection","field":"signal detected","label":"tissue","root":"EXAMPLE_TISSUE","status":"measured","t":5},{"evidence":"reported by others, not verified here","field":"outcome reported","label":"organismal","root":"EXAMPLE_ORGANISM","status":"reported","t":6}],"name":"Example: measured top, simulated base"}
+{
+  "levels": [
+    {
+      "evidence": "simulation, no direct measurement",
+      "field": "collective mode, model only",
+      "label": "quantum",
+      "root": "EXAMPLE_QUANTUM_MODE",
+      "status": "simulated",
+      "t": 0,
+      "system_id": "example-system",
+      "relation": "origin"
+    },
+    {
+      "evidence": "published structure",
+      "field": "structure solved",
+      "label": "atomic",
+      "root": "EXAMPLE_ATOMIC_STRUCTURE",
+      "status": "measured",
+      "t": 1,
+      "system_id": "example-system",
+      "relation": "correlation"
+    },
+    {
+      "evidence": "published assay",
+      "field": "activity assayed",
+      "label": "molecular",
+      "root": "EXAMPLE_MOLECULE",
+      "status": "measured",
+      "t": 2,
+      "system_id": "example-system",
+      "relation": "correlation"
+    },
+    {
+      "evidence": "published sequence",
+      "field": "sequence known",
+      "label": "genomic/DNA",
+      "root": "EXAMPLE_GENOME",
+      "status": "measured",
+      "t": 3,
+      "system_id": "example-system",
+      "relation": "correlation"
+    },
+    {
+      "evidence": "author code, author data, author choices",
+      "field": "response observed in author code run",
+      "label": "cellular",
+      "root": "EXAMPLE_CELL",
+      "status": "reproduced_author_code",
+      "t": 4,
+      "system_id": "example-system",
+      "relation": "correlation"
+    },
+    {
+      "evidence": "published detection",
+      "field": "signal detected",
+      "label": "tissue",
+      "root": "EXAMPLE_TISSUE",
+      "status": "measured",
+      "t": 5,
+      "system_id": "example-system",
+      "relation": "correlation"
+    },
+    {
+      "evidence": "reported by others, not verified here",
+      "field": "outcome reported",
+      "label": "organismal",
+      "root": "EXAMPLE_ORGANISM",
+      "status": "reported",
+      "t": 6,
+      "system_id": "example-system",
+      "relation": "correlation"
+    }
+  ],
+  "name": "Example: measured top, simulated base"
+}

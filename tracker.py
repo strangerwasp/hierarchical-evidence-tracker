@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Hierarchical evidence tracker, v1.4.3.
+Hierarchical evidence tracker, v1.4.4.
 
 A minimal scalar tracker: a ladder of levels t0 to t6, an evidence
 status per level, and a gate that blocks closure on a simulated,
@@ -91,6 +91,70 @@ CANONICAL_STATUSES = frozenset({"measured", "reported",
                                 "blocked"})
 CLOSURE_WORTHY = {"measured"}
 WEAK_BASE = KNOWN_STATUSES - CLOSURE_WORTHY
+# v1.4.4 (GPT seco audit 4): system identity and typed relation
+# are part of the data model, not prose. A level row is
+# (t, label, root, field, status, evidence, system_id, relation)
+# where relation names the link from the previous level in chain
+# order ("origin" for the first). Correlation counts only inside
+# the same system; analogy/hypothesis across systems is marked
+# and never closes the gate. Legacy 6-tuples normalise to a
+# declared legacy system so old synthetic controls keep their
+# verdicts; new input through the CLI must name both fields.
+RELATION_TYPES = frozenset({"origin", "correlation", "analogy",
+                            "hypothesis"})
+CLOSING_RELATIONS = frozenset({"correlation"})
+
+
+def _check(condition, message="check failed"):
+    """Active check, never removed by python -O (v1.4.4)."""
+    if not condition:
+        raise AssertionError(message)
+
+
+def level_parts(row):
+    """Normalise a level row to the 8-field v1.4.4 form."""
+    row = tuple(row)
+    if len(row) == 6:
+        return row + ("legacy-unspecified", "correlation")
+    if len(row) == 8:
+        return row
+    raise ValueError(f"level row has {len(row)} fields, expected 6 or 8")
+
+
+def normalize_levels(levels):
+    return [level_parts(row) for row in levels]
+
+
+def _system_relation_problem(levels):
+    """None, or a problem string. Correlation across different
+    system_id values, an unnamed system, or an unknown relation
+    type fails closed."""
+    rows = normalize_levels(levels)
+    for i, row in enumerate(rows):
+        system_id, relation = row[6], row[7]
+        if not isinstance(system_id, str) or not system_id.strip():
+            return f"level t{row[0]} has no system_id"
+        if relation not in RELATION_TYPES:
+            return (f"level t{row[0]} relation {relation!r} is not "
+                    f"in {sorted(RELATION_TYPES)}")
+        if i == 0:
+            continue
+        prev = rows[i - 1]
+        if relation == "origin":
+            return f"level t{row[0]} claims origin mid-chain"
+        if relation == "correlation" and system_id != prev[6]:
+            return (f"link t{prev[0]}->t{row[0]} claims correlation "
+                    f"across systems {prev[6]!r} and {system_id!r}; "
+                    f"correlation counts only inside the same system, "
+                    f"resemblance across systems is analogy")
+    return None
+
+
+def _nonclosing_relation_links(levels):
+    rows = normalize_levels(levels)
+    return [(rows[i - 1][0], rows[i][0], rows[i][7])
+            for i in range(1, len(rows))
+            if rows[i][7] not in CLOSING_RELATIONS]
 
 
 def status_severity(status):
@@ -188,8 +252,8 @@ def _severity_band(levels, low_status, high_status=None):
     low = STATUS_SEVERITY[low_status]
     high = (STATUS_SEVERITY[high_status]
             if high_status is not None else float("inf"))
-    return [(label, s) for _t, label, _r, _f, s, _e in levels
-            if low <= status_severity(s) < high]
+    return [(r[1], r[4]) for r in normalize_levels(levels)
+            if low <= status_severity(r[4]) < high]
 
 
 def _validate_adjacency(levels, step, caller):
@@ -228,6 +292,9 @@ def _link_integrity_problem(levels, links, step):
         return (f"level sequence {ids!r} is not the full ladder "
                 f"{expected_ids}; a segment never inherits the "
                 f"verdict of the whole chain")
+    relation_problem = _system_relation_problem(levels)
+    if relation_problem:
+        return relation_problem
     try:
         _sigs, computed = (build_chain(levels) if step > 0
                            else build_chain_topdown(levels))
@@ -312,21 +379,25 @@ LEVELS = [
      "exciton diffusion 6.6 nm (Kalra 2023), QY 17.6% (Babcock 2024)",
      "simulated",
      "Q1 613 THz simulated (Craddock 2017); Q2/Q3 measured neighbours, "
-     "not the peak; Q8 vacuum: no observable defined"),
+     "not the peak; Q8 vacuum: no observable defined",
+     "tubulin-model", "origin"),
     (1, "atomic",     "ATOMIC_QT45_OPEN_TUBULIN_MEASURED",
      "QT45 branch open (no structure); tubulin 81 rings measured, "
      "1JFF, median nearest neighbour 5.63 A, 114 pairs < 10 A",
      "simulated",
      "QT45 branch open; tubulin branch closed structurally (1JFF); "
-     "fitness landscape does NOT close t1 (Hadrian's decision)"),
+     "fitness landscape does NOT close t1 (Hadrian's decision)",
+     "tubulin-qt45-mixed", "analogy"),
     (2, "molecular",  "MOLECULAR_QT45_RIBOZYME",
      "45-nt polymerase ribozyme, triplet copy, 94.1% fidelity, "
      "exact sequence verified (Table S6)", "measured",
      "Gianni et al., Science 2026, 45 nt, seq verified, "
-     "0.24% (-) / 0.17% (+) in 72 days"),
+     "0.24% (-) / 0.17% (+) in 72 days",
+     "qt45-ribozyme", "analogy"),
     (3, "genomic/DNA", "DNA_CHARGAFF_PARITY_KLEIN_V4",
      "single-strand parity 0.956 lizard TP53 / 0.740 human mito", "measured",
-     "real sequences, Cases 4-5; single-strand, NOT duplex parity"),
+     "real sequences, Cases 4-5; single-strand, NOT duplex parity",
+     "dna-parity-sequences", "analogy"),
     (4, "cellular",   "CELL_VMEM_DEPOLARISED_TUMOUR",
      "tumour cells depolarised vs surrounding tissue",
      "reproduced_author_code",
@@ -335,13 +406,16 @@ LEVELS = [
      "online 2026-12-13 (STOML2/UROD +0.98 top switches, GSTZ1 "
      "cosine +0.86 9-axis/+0.52 10-axis, neutrophils rho -0.800) — "
      "author's code/data/choices, participation compatible, "
-     "mechanism not demonstrated"),
+     "mechanism not demonstrated",
+     "xenopus-logvinovich-cell", "analogy"),
     (5, "tissue",     "TISSUE_PET_FDG_511KEV",
      "FDG uptake, e+ + e- -> two 511 keV photons, coincidence", "measured",
-     "PET as field-pattern detection, few-mm reconstruction"),
+     "PET as field-pattern detection, few-mm reconstruction",
+     "pet-fdg", "analogy"),
     (6, "organismal", "ORGANISM_BODY_FORM_FRACTAL",
      "body form, mass scales as height^3.144 (reported)", "reported",
-     "Melao 2021, >300k people, exponent 3.144 (reported, not measured here)"),
+     "Melao 2021, >300k people, exponent 3.144 (reported, not measured here)",
+     "body-form-cohort", "analogy"),
 ]
 
 
@@ -368,7 +442,7 @@ def build_chain(levels):
     unrelated signature — never a literal status tuple."""
     _validate_adjacency(levels, +1, "build_chain")
     owns = []
-    for t, _label, root, field, status, _ev in levels:
+    for t, _label, root, field, status, _ev, _sys, _rel in normalize_levels(levels):
         if _cuts_signal(status):
             owns.append(deterministic_vector(f"UNKNOWN_OWN_t{t}"))
         else:
@@ -376,7 +450,7 @@ def build_chain(levels):
                                   deterministic_vector(f"FIELD_{field}")]))
     signatures = []
     links = []
-    for i, (t, _label, _root, _field, status, _ev) in enumerate(levels):
+    for i, (t, _label, _root, _field, status, _ev, _sys, _rel) in enumerate(normalize_levels(levels)):
         if _cuts_signal(status):
             sig = deterministic_vector(f"UNKNOWN_SIG_t{t}")
         elif i == 0:
@@ -409,16 +483,16 @@ def verdict(levels, links):
         return ("TRACKING GAP — link integrity, fails closed",
                 f"{problem}. Coherence is never inherited from "
                 f"an incomplete chain (v1.4).")
-    unregistered = [(label, s) for _t, label, _r, _f, s, _e in levels
-                    if s not in KNOWN_STATUSES]
+    unregistered = [(r[1], r[4]) for r in normalize_levels(levels)
+                    if r[4] not in KNOWN_STATUSES]
     if unregistered:
         return ("TRACKING GAP — unregistered status, fails closed",
                 f"Level(s) with status outside STATUS_SEVERITY: "
                 f"{', '.join(f'{label} ({s})' for label, s in unregistered)}. "
                 f"Register the status in the severity table first; "
                 f"an unregistered status never inherits closure.")
-    reserved = [(label, s) for _t, label, _r, _f, s, _e in levels
-                if _reserved_zero(s)]
+    reserved = [(r[1], r[4]) for r in normalize_levels(levels)
+                if _reserved_zero(r[4])]
     if reserved:
         return ("TRACKING GAP — severity 0 reserved to measured, "
                 "fails closed",
@@ -435,9 +509,9 @@ def verdict(levels, links):
     unknown = _severity_band(levels, "UNKNOWN", "blocked")
     simulated = _severity_band(levels, "simulated", "UNKNOWN")
     base_t = min(row[0] for row in levels)
-    weak_base = [(label, s) for t, label, _r, _f, s, _e in levels
-                 if t == base_t and s in WEAK_BASE
-                 and s not in CLOSURE_WORTHY]
+    weak_base = [(r[1], r[4]) for r in normalize_levels(levels)
+                 if r[0] == base_t and r[4] in WEAK_BASE
+                 and r[4] not in CLOSURE_WORTHY]
     broken = [(a, b, r) for a, b, r in links if r < DECISION_THRESHOLD]
     def _named(rows, canonical):
         return ", ".join(label if s == canonical else f"{label} ({s})"
@@ -456,7 +530,7 @@ def verdict(levels, links):
         base_simulated = any(
             t == base_t and STATUS_SEVERITY["simulated"]
             <= status_severity(s) < STATUS_SEVERITY["UNKNOWN"]
-            for t, _label, _r, _f, s, _e in levels)
+            for r in normalize_levels(levels) for t, s in [(r[0], r[4])])
         if base_simulated:
             return ("TRACKING GAP — base SIMULATED, not measured",
                     f"Simulated levels: {sim_names}. "
@@ -481,6 +555,13 @@ def verdict(levels, links):
                 f"Only {sorted(CLOSURE_WORTHY)} closes the gate; "
                 f"a {weak_base[0][1]} base does not, however "
                 f"coherent the links.")
+    nonclosing = _nonclosing_relation_links(levels)
+    if nonclosing:
+        return ("TRACKING GAP — analogy/hypothesis link, not closure",
+                f"Non-closing relation link(s) {nonclosing}: analogy "
+                f"and hypothesis are marked relations, never "
+                f"correlation inside one system, and do not close "
+                f"the gate however measured the ends look.")
     if broken:
         return ("TRACKING GAP — link broken",
                 f"Links below threshold 0.676: {broken}.")
@@ -504,9 +585,9 @@ def precision_profile(levels, links):
              "reproduced_author_code": "evidence (author code)",
              "simulated": "inference", "UNKNOWN": "unknown",
              "blocked": "blockage"}
-    by_t = {t: (label, root, status) for t, label, root, _f, status, _e in levels}
+    by_t = {r[0]: (r[1], r[2], r[4]) for r in normalize_levels(levels)}
     print("  Precision profile (v1.2 — profile, not a single score):")
-    for t, label, root, _field, status, _ev in levels:
+    for t, label, root, _field, status, _ev, _sys, _rel in normalize_levels(levels):
         # Unregistered status fails closed here too (v1.3.5):
         # named as such, never a crash or a silent "evidence".
         st = state.get(status, "unknown (unregistered status)")
@@ -571,7 +652,7 @@ def precision_profile(levels, links):
 # extrapolated either: it restricts the reach of the conclusion.
 
 def _link_statuses(levels, a, b):
-    by_t = {t: (label, root, status) for t, label, root, _f, status, _e in levels}
+    by_t = {r[0]: (r[1], r[2], r[4]) for r in normalize_levels(levels)}
     return by_t[a], by_t[b]
 
 
@@ -627,6 +708,13 @@ def admissibility(levels, a, b, resonance_value):
                               f"severity-1 status, not measured)",
                 "participation": "restricted",
                 "causal": "insufficient"}
+    _rows = {r[0]: r for r in normalize_levels(levels)}
+    if _rows[b][7] not in CLOSING_RELATIONS:
+        return {"occurrence": f"restricted ({_rows[b][7]} link, "
+                              f"not correlation in one system)",
+                "participation": "insufficient (analogy/hypothesis "
+                                 "is not participation)",
+                "causal": "insufficient"}
     if sa == "measured" and sb == "measured" \
             and resonance_value >= DECISION_THRESHOLD:
         return {"occurrence": "admissible",
@@ -642,7 +730,8 @@ def admissibility(levels, a, b, resonance_value):
             "participation": "insufficient",
             "causal": "insufficient"}
 
-def competing_hypotheses(case_name, levels, a, b, resonance_value):
+def competing_hypotheses(case_name, levels, a, b, resonance_value,
+                         documented_h2=None):
     """Hypothesis tree for one link (v1.3 item 2). Generated from
     level statuses only, before any verdict is consulted — the
     blind-audit rule: alternatives first, official conclusion
@@ -677,13 +766,10 @@ def competing_hypotheses(case_name, levels, a, b, resonance_value):
               f"data-dependent (an end at simulated severity: {worst})")
     else:
         h1 = "surviving, restricted (compatible, mechanism open)"
-    if case_name.startswith("Case A") and (a, b) == (3, 4):
-        # Documented in the Logvinovich Part II audit: neutrophil
-        # composition explains the apparent chrM fall in whole
-        # blood (rho -0.800). A real competing explanation, kept
-        # alive in the tree instead of appearing only when the
-        # data forced it.
-        h2 = "surviving (composition artefact documented: neutrophils)"
+    if documented_h2:
+        # Documented alternatives are case data supplied by the
+        # caller (v1.4.4), never a name check inside the rule.
+        h2 = documented_h2
     elif worst == "unregistered":
         h2 = "inconclusive (cannot test selection: unregistered status)"
     elif unknown_band:
@@ -848,7 +934,7 @@ def discard_entries(case_name):
 def audit_checklist(case_name, levels):
     """Blind-audit intake (v1.3 item 3): the data orbitante,
     reduced to what the tracker can honestly fill today."""
-    provenance = all(ev not in ("none", "") for *_, ev in levels)
+    provenance = all(r[5] not in ("none", "") for r in normalize_levels(levels))
     unknowns = [label for label, _s in
                 _severity_band(levels, "UNKNOWN", "blocked")]
     simulated = [label for label, _s in
@@ -875,12 +961,29 @@ def audit_checklist(case_name, levels):
     ]
 
 
+# Documented competing explanations are case data (v1.4.4),
+# keyed by case prefix and link, supplied to the hypothesis
+# tree explicitly. The rule itself never branches on a name.
+DOCUMENTED_ALTERNATIVES = {
+    ("Case A", (3, 4)): ("surviving (composition artefact "
+                         "documented: neutrophils)"),
+}
+
+
 def governance_data(case_name, levels, links):
     """Computed BEFORE the verdict is printed: hypotheses and
     vetoes come from statuses, not from the official conclusion."""
-    return [(a, b, admissibility(levels, a, b, r),
-             competing_hypotheses(case_name, levels, a, b, r),
-             veto_decision(levels, a, b, r)) for a, b, r in links]
+    out = []
+    for a, b, r in links:
+        documented = None
+        for (prefix, pair), text in DOCUMENTED_ALTERNATIVES.items():
+            if case_name.startswith(prefix) and pair == (a, b):
+                documented = text
+        out.append((a, b, admissibility(levels, a, b, r),
+                    competing_hypotheses(case_name, levels, a, b, r,
+                                         documented_h2=documented),
+                    veto_decision(levels, a, b, r)))
+    return out
 
 
 def print_governance(case_name, levels, gov):
@@ -963,14 +1066,47 @@ class Nucleus:
                          "independent_reproduction_from_raw"}
     REPRODUCED_AUTHOR_CODE_EVIDENCE = {"author_code_reproduction"}
 
-    def __init__(self, ledger):
+    def __init__(self, ledger, levels=None):
+        """Stateful nucleus (v1.4.4): promotion operates on the
+        registered levels, checks the level exists and that old
+        is its current status, and updates the state on success.
+        The actor string is an interface convention, not
+        authentication; authority inside one process is declared,
+        not proved."""
         self.ledger = ledger
+        self._levels = [list(r) for r in normalize_levels(levels or [])]
+        self._state = {r[1]: r[4] for r in self._levels}
+
+    def register_level(self, label, status):
+        self._state[label] = status
+
+    def status_of(self, label):
+        return self._state.get(label)
+
+    def levels_snapshot(self):
+        return [tuple(r) for r in self._levels]
 
     def promote(self, actor, level_label, old, new, evidence_kind):
         if actor != "nucleus":
             self.ledger.append("REJECTED_PROMOTION",
                                f"{actor} tried {level_label} {old}->{new}")
             return False, "only the nucleus promotes (centrality)"
+        if level_label not in self._state:
+            self.ledger.append(
+                "REJECTED_PROMOTION",
+                f"{level_label} {old}->{new} (level not registered)")
+            return False, (f"level {level_label!r} is not registered "
+                           f"in the nucleus state; promotion does "
+                           f"not invent levels")
+        if self._state[level_label] != old:
+            self.ledger.append(
+                "REJECTED_PROMOTION",
+                f"{level_label} {old}->{new} (stale origin; current "
+                f"status is {self._state[level_label]})")
+            return False, (f"origin {old!r} is not the current "
+                           f"status of {level_label!r} "
+                           f"({self._state[level_label]!r}); stale "
+                           f"promotions fail closed")
         if new not in KNOWN_STATUSES:
             # v1.3.5 fix E: a destination outside the recognised
             # vocabulary (typo included) is rejected and the
@@ -1052,9 +1188,13 @@ class Nucleus:
                 f"on {evidence_kind}")
             return False, ("reproduced_author_code requires an "
                            "author-code reproduction as evidence")
+        self._state[level_label] = new
+        for row in self._levels:
+            if row[1] == level_label:
+                row[4] = new
         self.ledger.append("PROMOTION",
                            f"{level_label} {old}->{new} ({evidence_kind})")
-        return True, "promoted and registered"
+        return True, "promoted, state updated and registered"
 
 
 CAUSAL_EVIDENCE_KINDS = frozenset({
@@ -1093,7 +1233,14 @@ def constitutional_invariants():
     """Executable invariants (v1.3 item 4). Each returns
     (name, passed, detail); main asserts all pass."""
     ledger = Ledger()
-    nucleus = Nucleus(ledger)
+    nucleus = Nucleus(ledger, [
+        (4, "t4 cellular", "R", "f", "reported", "ev",
+         "sys", "correlation"),
+        (4, "t4 signature", "R", "f", "reported", "ev",
+         "sys", "correlation"),
+        (4, "t4 signature raw", "R", "f", "reported", "ev",
+         "sys", "correlation"),
+    ])
     results = []
 
     ok, _ = nucleus.promote("orbitante_dados", "t4 cellular",
@@ -1116,7 +1263,7 @@ def constitutional_invariants():
                     "reproduced_author_code itself requires "
                     "author-code-reproduction evidence"))
 
-    ok, _ = nucleus.promote("nucleus", "t4 signature",
+    ok, _ = nucleus.promote("nucleus", "t4 signature raw",
                             "reported", "measured",
                             "independent_reproduction_from_raw")
     results.append(("INV-T2b independent reproduction promotes", ok,
@@ -1198,8 +1345,8 @@ def print_component_labels():
 def show_case(name, levels):
     print(f"\n=== {name} ===")
     _sigs, links = build_chain(levels)
-    for t, label, root, field, status, ev in levels:
-        print(f"  t={t} {label:14s} {status:10s} root={root}")
+    for t, label, root, field, status, ev, _sys, _rel in normalize_levels(levels):
+        print(f"  t={t} {label:14s} {status:10s} root={root} system={_sys} relation={_rel}")
         print(f"      field: {field}")
         print(f"      evidence: {ev}")
     for a, b, r in links:
@@ -1256,7 +1403,7 @@ def build_chain_topdown(levels_desc):
     cut is derived from severity (v1.3.6), as in build_chain."""
     _validate_adjacency(levels_desc, -1, "build_chain_topdown")
     owns = {}
-    for t, _label, root, field, status, _ev in levels_desc:
+    for t, _label, root, field, status, _ev, _sys, _rel in normalize_levels(levels_desc):
         if _cuts_signal(status):
             owns[t] = deterministic_vector(f"UNKNOWN_OWN_t{t}")
         else:
@@ -1265,7 +1412,7 @@ def build_chain_topdown(levels_desc):
     signatures = {}
     links = []
     prev_t = None
-    for i, (t, _label, _root, _field, status, _ev) in enumerate(levels_desc):
+    for i, (t, _label, _root, _field, status, _ev, _sys, _rel) in enumerate(normalize_levels(levels_desc)):
         if _cuts_signal(status):
             sig = deterministic_vector(f"UNKNOWN_SIG_TOPDOWN_t{t}")
         elif i == 0:
@@ -1279,31 +1426,39 @@ def build_chain_topdown(levels_desc):
     return signatures, links
 
 
-# Case D — top-down: will / placebo as pacemaker, t6 -> t0.
-# The will is not measured directly; its signature is measured
-# per layer, top-down, in order, before the outcome (test G logic).
+# Case D — top-down: expectation/placebo indicators, t6 -> t0.
+# Will itself is not measured. What carries status "measured"
+# at t6 is the indicator set (expectation, conditioning,
+# cortical coherence, HRV), named as indicators (v1.4.4).
 LEVELS_D = [
-    (6, "organismal", "WILL_EXPECTATION_PLACEBO",
+    (6, "organismal", "EXPECTATION_PLACEBO_INDICATORS",
      "expectation/conditioning, cortical coherence, HRV", "measured",
      "naloxone blocks placebo analgesia (Levine 1978); PET dopamine "
-     "in Parkinson's (2001); open-hidden paradigm (Benedetti)"),
+     "in Parkinson's (2001); open-hidden paradigm (Benedetti)",
+     "human-placebo-indicators", "origin"),
     (5, "tissue", "TISSUE_PAIN_INFLAMMATION_OUTCOME",
      "pain reduction, IL-6/CRP, tissue outcome", "measured",
-     "placebo analgesia; stress -> IL-6, TNF-alpha, CRP (measured)"),
+     "placebo analgesia; stress -> IL-6, TNF-alpha, CRP (measured)",
+     "human-placebo-indicators", "correlation"),
     (4, "cellular", "CELL_OPIOID_DOPAMINE_VMEM",
      "endogenous opioids, dopamine, endocannabinoids, Vmem", "measured",
-     "opioid link carries the effect in test G; naloxone arm below"),
+     "opioid link carries the effect in test G; naloxone arm below",
+     "human-placebo-indicators", "correlation"),
     (3, "genomic/DNA", "DNA_IMMUNE_GENE_EXPRESSION",
      "immune gene expression changes under stress, NOT sequence change",
      "measured",
      "stress alters immune-cell transcription/epigenetics (measured); "
-     "no evidence it rewrites DNA sequence"),
+     "no evidence it rewrites DNA sequence",
+     "human-placebo-indicators", "correlation"),
     (2, "molecular", "MOLECULAR_CORTISOL_RECEPTOR",
      "cortisol, HPA axis, glucocorticoid-receptor desensitisation",
      "measured",
-     "stress -> HPA/cortisol, receptor feedback impaired (measured)"),
-    (1, "atomic", "ATOMIC_UNKNOWN_WILL", "no data", "UNKNOWN", "none"),
-    (0, "quantum", "QUANTUM_UNKNOWN_WILL", "no data", "UNKNOWN", "none"),
+     "stress -> HPA/cortisol, receptor feedback impaired (measured)",
+     "human-placebo-indicators", "correlation"),
+    (1, "atomic", "ATOMIC_UNKNOWN_WILL", "no data", "UNKNOWN", "none",
+     "human-placebo-indicators", "correlation"),
+    (0, "quantum", "QUANTUM_UNKNOWN_WILL", "no data", "UNKNOWN", "none",
+     "human-placebo-indicators", "correlation"),
 ]
 
 
@@ -1319,9 +1474,8 @@ def verdict_topdown(levels_desc, links):
                 "fails closed",
                 f"{problem}. Reach is never declared over an "
                 f"incomplete chain (v1.4).")
-    unregistered = [(label, s) for _t, label, _r, _f, s, _e
-                    in levels_desc
-                    if s not in KNOWN_STATUSES or _reserved_zero(s)]
+    unregistered = [(r[1], r[4]) for r in normalize_levels(levels_desc)
+                    if r[4] not in KNOWN_STATUSES or _reserved_zero(r[4])]
     if unregistered:
         # v1.3.7 (Gemini A / DeepSeek 1d): explicit guard at
         # the top, symmetric with verdict() — never declare
@@ -1341,15 +1495,15 @@ def verdict_topdown(levels_desc, links):
                _severity_band(levels_desc, "UNKNOWN", "blocked")]
     blocked = [label if s == "blocked" else f"{label} ({s})"
                for label, s in _severity_band(levels_desc, "blocked")]
-    weak_reach = [(label, s) for _t, label, _r, _f, s, _e in levels_desc
-                  if (s in WEAK_REACH and s not in CLOSURE_WORTHY)
-                  or s not in KNOWN_STATUSES]
+    weak_reach = [(r[1], r[4]) for r in normalize_levels(levels_desc)
+                  if (r[4] in WEAK_REACH and r[4] not in CLOSURE_WORTHY)
+                  or r[4] not in KNOWN_STATUSES]
     if broken:
         deepest = broken[0][0]
-        verdict_text = (f"WILL REACHES t={deepest} AND STOPS — "
+        verdict_text = (f"PLACEBO INDICATOR REACHES t={deepest} AND STOPS — "
                         f"top-down chain breaks at {broken}")
     else:
-        verdict_text = "WILL REACHES t=0 (model verdict only)"
+        verdict_text = "PLACEBO INDICATOR REACHES t=0 (model verdict only)"
     if weak_reach:
         # v1.3.5 fix B: the weak-reach warning lives in the
         # verdict text itself, not only in the reason below.
@@ -1364,21 +1518,21 @@ def verdict_topdown(levels_desc, links):
                  f"{', '.join(f'{label} ({s})' for label, s in weak_reach)}"
                  f" — reach over weak data is not closure"
                  if weak_reach else "")
-              + ". The will is real down to the last unbroken link; "
+              + ". The indicator chain holds down to the last unbroken link; "
                 "below that, it is not tracked, not disproved.")
     return verdict_text, reason
 
 
 def show_case_topdown(name, levels_desc):
     print(f"\n=== {name} ===")
-    print("  Direction: t6 -> t0 (will as top-down pacemaker).")
+    print("  Direction: t6 -> t0 (expectation indicators, top-down).")
     _sigs, links = build_chain_topdown(levels_desc)
     # Blind-audit order (v1.3.2, DeepSeek audit): governance is
     # computed BEFORE the verdict is formed or printed, mirroring
     # show_case. Governance never reads the verdict.
     gov = governance_data(name, levels_desc, links)
-    for t, label, root, field, status, ev in levels_desc:
-        print(f"  t={t} {label:14s} {status:10s} root={root}")
+    for t, label, root, field, status, ev, _sys, _rel in normalize_levels(levels_desc):
+        print(f"  t={t} {label:14s} {status:10s} root={root} system={_sys} relation={_rel}")
         print(f"      field: {field}")
         print(f"      evidence: {ev}")
     for a, b, r in links:
@@ -1420,10 +1574,10 @@ def show_gate_controls():
     print(f"  VERDICT: {v} — the COHERENT branch exists and is "
           f"reachable when every level is measured; this does "
           f"NOT show any real case comes close (none does).")
-    assert v.startswith("COHERENT"), v
+    _check(v.startswith("COHERENT"), v)
     weak_order = ("simulated", "reported", "reproduced_author_code",
                   "UNKNOWN", "blocked")
-    assert set(weak_order) == WEAK_BASE, weak_order
+    _check(set(weak_order) == WEAK_BASE, weak_order)
     # Honest coverage (v1.3.5 fix C): only reported and
     # reproduced_author_code exercise the weak-base logic;
     # simulated/UNKNOWN/blocked are caught by pre-existing
@@ -1439,7 +1593,7 @@ def show_gate_controls():
                 else "pre-existing any-level check")
         print(f"  SYNTHETIC TCOE-favourable chain, base {weak} "
               f"[{kind}]: {v}")
-        assert v.startswith("TRACKING GAP"), v
+        _check(v.startswith("TRACKING GAP"), v)
     print("  Controls pass: all 5 weak bases return TRACKING GAP "
           f"({len(weak_order)}/{len(WEAK_BASE)} WEAK_BASE statuses), "
           "of which 2 of 5 exercise the new weak-base logic "
@@ -1477,7 +1631,7 @@ def show_adversarial_controls_v139():
     import contextlib
     import io
     global KNOWN_STATUSES, WEAK_BASE, WEAK_REACH, CANONICAL_STATUSES
-    print("\n=== Adversarial controls v1.4.2 (SYNTHETIC — not data) ===")
+    print("\n=== Adversarial controls v1.4.4 (SYNTHETIC — not data) ===")
     saved = (dict(STATUS_SEVERITY), set(KNOWN_STATUSES),
              set(WEAK_BASE), set(WEAK_REACH),
              frozenset(CANONICAL_STATUSES))
@@ -1505,28 +1659,28 @@ def show_adversarial_controls_v139():
             lv = [tuple(r) for r in lv]
             _s, links = build_chain(lv)
             v, reason = verdict(lv, links)
-            assert v.startswith("TRACKING GAP") and "X_sev0" in reason, (v, reason)
+            _check(v.startswith("TRACKING GAP") and "X_sev0" in reason, (v, reason))
             checks += 1
-        assert worst_link_status("X_sev0", "measured") != "measured"
+        _check(worst_link_status("X_sev0", "measured") != "measured")
         checks += 1
         lv = [list(r) for r in closed]; lv[3][4] = "X_sev0"
         lv = [tuple(r) for r in lv]
-        assert admissibility(lv, 2, 3, 0.9)["occurrence"] != "admissible"
+        _check(admissibility(lv, 2, 3, 0.9)["occurrence"] != "admissible")
         checks += 1
         print("  1a severity-0 impostor: GAP at base and "
               "intermediate, never measured/admissible. PASS")
         # 1c: generalised blocked pair.
-        assert worst_link_status("blocked", "Z_sev3") == "Z_sev3"
-        assert worst_link_status("blocked", "UNKNOWN") == "UNKNOWN"
-        assert worst_link_status("blocked", "blocked") == "blocked"
+        _check(worst_link_status("blocked", "Z_sev3") == "Z_sev3")
+        _check(worst_link_status("blocked", "UNKNOWN") == "UNKNOWN")
+        _check(worst_link_status("blocked", "blocked") == "blocked")
         checks += 3
         print("  1c blocked + UNKNOWN-severity returns the absence "
               "status, by table rule. PASS")
         # 1b: promote axes — UNKNOWN -> blocked rejected.
-        led = Ledger(); nuc = Nucleus(led)
+        led = Ledger(); nuc = Nucleus(led, [(4, "t4", "R", "f", "UNKNOWN", "ev", "sys", "correlation")])
         ok, _msg = nuc.promote("nucleus", "t4", "UNKNOWN", "blocked",
                                "direct_measurement")
-        assert not ok
+        _check(not ok)
         checks += 1
         print("  1b promote UNKNOWN->blocked rejected (severity "
               "axis total; occurrence axis declared). PASS")
@@ -1538,8 +1692,8 @@ def show_adversarial_controls_v139():
             lv = [tuple(r) for r in lv]
             _s, links = build_chain_topdown(lv)
             v, reason = verdict_topdown(lv, links)
-            assert v.startswith("TRACKING GAP (top-down)"), v
-            assert bad in reason, reason
+            _check(v.startswith("TRACKING GAP (top-down)"), v)
+            _check(bad in reason, reason)
             checks += 1
         print("  A top-down guard fails closed with explicit "
               "prefix. PASS")
@@ -1548,17 +1702,17 @@ def show_adversarial_controls_v139():
         lv = [list(r) for r in closed]; lv[1][4] = "UNKNOWN"
         lv = [tuple(r) for r in lv]
         v_unk = veto_decision(lv, 0, 1, 0.9)
-        assert v_res.startswith("SUSPENSION") and "resonance" in v_res, v_res
-        assert v_unk.startswith("SUSPENSION") and "unknown" in v_unk, v_unk
+        _check(v_res.startswith("SUSPENSION") and "resonance" in v_res, v_res)
+        _check(v_unk.startswith("SUSPENSION") and "unknown" in v_unk, v_unk)
         checks += 2
         print("  B veto distinguishes resonance cut from absent "
               "data; suspension unchanged. PASS")
         # Gemini C: temporal boundaries, fail closed.
-        assert supports_prior_claim(5, 5, True)
-        assert supports_prior_claim(5, 5, False)
-        assert not supports_prior_claim(10, 5, False)
-        assert not supports_prior_claim(10, 5, True)
-        assert supports_prior_claim(5, 10, False)
+        _check(supports_prior_claim(5, 5, True))
+        _check(supports_prior_claim(5, 5, False))
+        _check(not supports_prior_claim(10, 5, False))
+        _check(not supports_prior_claim(10, 5, True))
+        _check(supports_prior_claim(5, 10, False))
         checks += 5
         print("  C later data never supports a prior claim; "
               "equality supports. PASS")
@@ -1567,33 +1721,34 @@ def show_adversarial_controls_v139():
             lv = [list(r) for r in closed]; lv[3][4] = fake
             lv = [tuple(r) for r in lv]
             _s, links = build_chain(lv)
-            assert any(r < DECISION_THRESHOLD for _a, _b, r in links), fake
+            _check(any(r < DECISION_THRESHOLD for _a, _b, r in links), fake)
             checks += 1
             v, reason = verdict(lv, links)
-            assert v.startswith("TRACKING GAP") and fake in reason, (v, reason)
+            _check(v.startswith("TRACKING GAP") and fake in reason, (v, reason))
             checks += 1
             desc_lv = [list(r) for r in desc]; desc_lv[3][4] = fake
             desc_lv = [tuple(r) for r in desc_lv]
             _s, dlinks = build_chain_topdown(desc_lv)
-            assert any(r < DECISION_THRESHOLD for _a, _b, r in dlinks), fake
+            _check(any(r < DECISION_THRESHOLD for _a, _b, r in dlinks), fake)
             checks += 1
             v, _r = verdict_topdown(desc_lv, dlinks)
-            assert "REACHES t=0" not in v, v
+            _check("REACHES t=0" not in v, v)
             checks += 1
             buf = io.StringIO()
             with contextlib.redirect_stdout(buf):
                 precision_profile(lv, links)
-            assert "participation=none" in buf.getvalue(), fake
+            _check("participation=none" in buf.getvalue(), fake)
             checks += 1
             # sev3 -> insufficient; sev4 -> restricted (blocked
             # semantics); neither is ever admissible.
-            assert admissibility(lv, 2, 3, 0.9)["occurrence"] \
-                .split(" ")[0] in ("insufficient", "restricted"), fake
+            _check(admissibility(lv, 2, 3, 0.9)["occurrence"]
+
+                .split(" ")[0] in ("insufficient", "restricted"), fake)
             checks += 1
             hyps = dict(competing_hypotheses("Synthetic", lv, 2, 3, 0.9))
-            assert not hyps["H1 real participation"].startswith("surviving"), hyps
+            _check(not hyps["H1 real participation"].startswith("surviving"), hyps)
             checks += 1
-            assert veto_decision(lv, 2, 3, 0.9).startswith("SUSPENSION"), fake
+            _check(veto_decision(lv, 2, 3, 0.9).startswith("SUSPENSION"), fake)
             checks += 1
             print(f"  coverage {fake}: 8/8 consumer functions fail "
                   f"closed. PASS")
@@ -1605,13 +1760,13 @@ def show_adversarial_controls_v139():
             lv = [list(r) for r in closed]; lv[3][4] = fake
             lv = [tuple(r) for r in lv]
             _s, links = build_chain(lv)
-            assert any(r < DECISION_THRESHOLD
+            _check(any(r < DECISION_THRESHOLD)
                        for _a, _b, r in links) == cuts, fake
             checks += 1
             dlv = [list(r) for r in desc]; dlv[3][4] = fake
             dlv = [tuple(r) for r in dlv]
             _s, dlinks = build_chain_topdown(dlv)
-            assert any(r < DECISION_THRESHOLD
+            _check(any(r < DECISION_THRESHOLD)
                        for _a, _b, r in dlinks) == cuts, fake
             checks += 1
         print("  v1.3.8 transmission: X_sev0 breaks links both "
@@ -1624,11 +1779,13 @@ def show_adversarial_controls_v139():
                              ("W_sev1", "reported"),
                              ("Z_sev3", "UNKNOWN"),
                              ("Y_sev4", "blocked")):
-            led = Ledger(); nuc = Nucleus(led)
+            led = Ledger()
+            nuc = Nucleus(led, [(3, "t3", "R", "f", origin, "ev",
+                                 "sys", "correlation")])
             ok, _msg = nuc.promote("nucleus", "t3", origin, fake,
                                    "direct_measurement")
-            assert not ok, fake
-            assert led.entries()[-1]["kind"] == "REJECTED_PROMOTION", fake
+            _check(not ok, fake)
+            _check(led.entries()[-1]["kind"] == "REJECTED_PROMOTION", fake)
             checks += 1
         print("  v1.3.8 promotion: X/W/Z/Y all rejected as "
               "destinations, rejections registered. PASS")
@@ -1641,15 +1798,18 @@ def show_adversarial_controls_v139():
         # CANONICAL_STATUSES was derived from the table at
         # load, so registering canonised and the promotion
         # succeeded (DeepSeek audit of v1.3.8).
-        assert "test_status" in KNOWN_STATUSES \
-            and "test_status" not in CANONICAL_STATUSES
+        _check("test_status" in KNOWN_STATUSES
+
+            and "test_status" not in CANONICAL_STATUSES)
         checks += 1
-        led = Ledger(); nuc = Nucleus(led)
+        led = Ledger()
+        nuc = Nucleus(led, [(3, "t3", "R", "f", "UNKNOWN", "ev",
+                             "sys", "correlation")])
         ok, msg = nuc.promote("nucleus", "t3", "UNKNOWN",
                               "test_status", "qualquer")
-        assert not ok and "not canonical" in msg, (ok, msg)
+        _check(not ok and "not canonical" in msg, (ok, msg))
         checks += 1
-        assert led.entries()[-1]["kind"] == "REJECTED_PROMOTION"
+        _check(led.entries()[-1]["kind"] == "REJECTED_PROMOTION")
         checks += 1
         print("  v1.3.9 separation: test_status registered "
               "but not canonical; promote UNKNOWN->test_status "
@@ -1662,27 +1822,28 @@ def show_adversarial_controls_v139():
         lv = [tuple(r) for r in lv]
         _s, links = build_chain(lv)
         v, reason = verdict(lv, links)
-        assert v.startswith("TRACKING GAP") and "W_sev1" in reason, (v, reason)
+        _check(v.startswith("TRACKING GAP") and "W_sev1" in reason, (v, reason))
         checks += 1
         lv = [list(r) for r in closed]; lv[3][4] = "W_sev1"
         lv = [tuple(r) for r in lv]
         _s, links = build_chain(lv)
         v, _reason = verdict(lv, links)
-        assert v.startswith("COHERENT"), v
+        _check(v.startswith("COHERENT"), v)
         checks += 1
-        assert worst_link_status("W_sev1", "measured") == "W_sev1"
+        _check(worst_link_status("W_sev1", "measured") == "W_sev1")
         checks += 1
         adm = admissibility(lv, 2, 3, 0.9)
-        assert adm["occurrence"].startswith("restricted") \
-            and "W_sev1" in adm["occurrence"], adm
+        _check(adm["occurrence"].startswith("restricted")
+
+            and "W_sev1" in adm["occurrence"], adm)
         checks += 1
-        assert "W_sev1" in veto_decision(lv, 2, 3, 0.9)
+        _check("W_sev1" in veto_decision(lv, 2, 3, 0.9))
         checks += 1
         dlv = [list(r) for r in desc]; dlv[3][4] = "W_sev1"
         dlv = [tuple(r) for r in dlv]
         _s, dlinks = build_chain_topdown(dlv)
         v, _r = verdict_topdown(dlv, dlinks)
-        assert "WARNING" in v and "W_sev1" in v, v
+        _check("WARNING" in v and "W_sev1" in v, v)
         checks += 1
         print("  v1.3.8 decision: W_sev1 GAP at base, COHERENT "
               "intermediate by declared design, restricted "
@@ -1693,8 +1854,8 @@ def show_adversarial_controls_v139():
         lv = [list(r) for r in closed]; lv[3][4] = "Z_sev3"
         lv = [tuple(r) for r in lv]
         hyps = dict(competing_hypotheses("Synthetic", lv, 2, 3, 0.9))
-        assert "cannot test selection" in hyps["H2 selection/composition artefact"], hyps
-        assert hyps["H3 model/simulation artefact"] == "inconclusive", hyps
+        _check("cannot test selection" in hyps["H2 selection/composition artefact"], hyps)
+        _check(hyps["H3 model/simulation artefact"] == "inconclusive", hyps)
         checks += 1
         print("  v1.3.8 H2/H3: Z_sev3 in UNKNOWN-severity "
               "branches by band. PASS")
@@ -1709,15 +1870,15 @@ def show_adversarial_controls_v139():
                           full_links + [(0, 6, 0.9)],
                           [(a, b, 1.5) for a, b, _r in full_links]):
             v, _r = verdict(closed, bad_links)
-            assert v.startswith("TRACKING GAP"), v
+            _check(v.startswith("TRACKING GAP"), v)
             checks += 1
         v, _r = verdict(closed, full_links)
-        assert v.startswith("COHERENT"), v
+        _check(v.startswith("COHERENT"), v)
         checks += 1
         _s, dlinks = build_chain_topdown(desc)
         for bad_links in ([], dlinks[:-1]):
             v, _r = verdict_topdown(desc, bad_links)
-            assert v.startswith("TRACKING GAP"), v
+            _check(v.startswith("TRACKING GAP"), v)
             checks += 1
         # v1.4.1 (GPT re-audit): his counterexamples — jump
         # levels, partial ladder, off-ladder ids, duplicate
@@ -1737,7 +1898,7 @@ def show_adversarial_controls_v139():
                 (closed, [(a, b, True) for a, b, _r in full_links]),
                 (closed, None)]:
             v, _r = verdict(bad_levels, bad_links)
-            assert v.startswith("TRACKING GAP"), v
+            _check(v.startswith("TRACKING GAP"), v)
             checks += 1
         for bad_levels, bad_links in [
                 (_lv([6, 5]), [(6, 5, 1.0)]),
@@ -1745,7 +1906,7 @@ def show_adversarial_controls_v139():
                 (_lv([6]), []),
                 (_lv([10, 9]), [(10, 9, 1.0)])]:
             v, _r = verdict_topdown(bad_levels, bad_links)
-            assert v.startswith("TRACKING GAP"), v
+            _check(v.startswith("TRACKING GAP"), v)
             checks += 1
         print("  v1.4.1 chain integrity: jump/partial/off-"
               "ladder/duplicate/single levels and forged "
@@ -1758,7 +1919,7 @@ def show_adversarial_controls_v139():
         STATUS_SEVERITY.clear(); STATUS_SEVERITY.update(saved[0])
         KNOWN_STATUSES, WEAK_BASE, WEAK_REACH = saved[1], saved[2], saved[3]
         CANONICAL_STATUSES = saved[4]
-    print(f"  Adversarial controls v1.4.2: {checks} checks executed, "
+    print(f"  Adversarial controls v1.4.4: {checks} checks executed, "
           f"all passing; severity table restored "
           f"({sorted(STATUS_SEVERITY)}).")
     return checks
@@ -1769,7 +1930,7 @@ def show_adversarial_controls_v139():
 # over random roots is quoted from a one-off measurement; closes
 # when the program can regenerate it on demand.
 def main():
-    print("TCOE scalar tracker — unified v1.4.2 (chip geometry, no raw data)")
+    print("Hierarchical evidence tracker — v1.4.4 (chip geometry, no raw data)")
     print("1024D binary hypervectors, threshold 0.676, chain by bundling.")
     print("v1.3: governance layer added (HSDM skeleton); verdicts unchanged.")
     print(f"  {GATE_LINE}")
@@ -1777,9 +1938,9 @@ def main():
     print("  Constitutional invariants (v1.3 — executable, asserted):")
     for inv_name, passed, detail in constitutional_invariants():
         print(f"    {'PASS' if passed else 'FAIL'} {inv_name}: {detail}")
-        assert passed, inv_name
+        _check(passed, inv_name)
     # Case A — the whole ladder as built so far (Cases 1-9 + body).
-    show_case("Case A — unified ladder (all previous cases, one chain)", LEVELS)
+    show_case("Case A — ladder of branches, analogy links marked (not one system)", LEVELS)
     # Case B — body scaling.
     body_scaling()
     # Case C — insertion, lizard regeneration: DNA measured, base unknown.
@@ -1795,7 +1956,7 @@ def main():
     show_case("Case C — lizard regeneration insertion (DNA measured, base UNKNOWN)",
               [tuple(r) for r in levels_c])
     # Case D — top-down: will / placebo, t6 -> t0.
-    show_case_topdown("Case D — will / placebo, top-down (t6 -> t0)", LEVELS_D)
+    show_case_topdown("Case D — expectation/placebo indicators, top-down (t6 -> t0)", LEVELS_D)
     # Case D2 — naloxone arm: block the opioid link at t=4.
     # Test G numbers (model, not patients): responders +1.06 open
     # vs +0.34 with naloxone, a 68% fall; the signature is unchanged,
@@ -1803,16 +1964,15 @@ def main():
     levels_d2 = [list(row) for row in LEVELS_D]
     levels_d2[2] = (4, "cellular", "CELL_OPIOID_BLOCKED_NALOXONE",
                     "opioid link blocked by naloxone, dopamine link remains",
-                    "blocked", "naloxone arm: link blocked, signature present")
+                    "blocked", "naloxone arm: link blocked, signature present",
+                    "human-placebo-indicators", "correlation")
     show_case_topdown("Case D2 — naloxone arm (opioid link at t=4 blocked)",
                       [tuple(r) for r in levels_d2])
     show_gate_controls()
     show_adversarial_controls_v139()
     print("  Test G (model) numbers: responders +1.06 open vs +0.34 naloxone")
     print("  (-68%); same suggestion, +1.06 responders vs -0.92 nocebo-leaning.")
-    print("\nUnified v1.4.2: verdict-integrity and semantics maintenance (GPT audits without memory context, 2026-12-14), not epistemic progress; same real verdicts. verdict()/verdict_topdown() validate the full ladder, the exact link set and recomputed resonances; incomplete or forged chains fail closed. No new version before new data; the bottleneck is data, not code.")
-    print("Case A stays TRACKING GAP (base simulated), B body not flat,")
-    print("C refuses insertion, D will reaches t=2, D2 naloxone t=5.")
+    print("\nv1.4.4: system identity and typed relations enforced, promotion updates state, checks active under python -O. Case A stays TRACKING GAP, analogy links marked, never sold as one system.")
     print("What governance adds: admissibility per claim (a measured")
     print("signature is admissible for occurrence, restricted for")
     print("participation, insufficient for causality), a competing-")

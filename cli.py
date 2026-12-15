@@ -2,7 +2,10 @@
 """Audit one case from a JSON file. Thin shell over tracker.py.
 
 Input format: see examples/weak-base.json. Seven levels, t0 to t6,
-each with label, root, field, status and evidence. Status is one of
+each with label, root, field, status, evidence, system_id and
+relation ("origin" for t0, then "correlation", "analogy" or
+"hypothesis"). Correlation counts only inside the same system_id.
+Status is one of
 measured, reported, reproduced_author_code, simulated, UNKNOWN,
 blocked. An unregistered status fails closed.
 
@@ -22,8 +25,22 @@ def load_case(path):
         data = json.load(fh)
     levels = []
     for row in data["levels"]:
-        levels.append((int(row["t"]), row["label"], row["root"],
-                       row["field"], row["status"], row["evidence"]))
+        t = row["t"]
+        if type(t) is not int:
+            raise ValueError(
+                f"t must be a JSON integer, got {t!r}; bool, float "
+                f"and string ids are rejected, never coerced")
+        system_id = row.get("system_id")
+        relation = row.get("relation")
+        if not isinstance(system_id, str) or not system_id.strip():
+            raise ValueError("each level must name a system_id")
+        if relation not in tracker.RELATION_TYPES:
+            raise ValueError(
+                f"relation {relation!r} is not in "
+                f"{sorted(tracker.RELATION_TYPES)}")
+        levels.append((t, row["label"], row["root"], row["field"],
+                       row["status"], row["evidence"],
+                       system_id, relation))
     return data.get("name", path), levels
 
 
@@ -37,8 +54,10 @@ def audit(name, levels):
         "reason": reason,
         "threshold": tracker.DECISION_THRESHOLD,
         "levels": [
-            {"t": t, "label": label, "status": status}
-            for t, label, _root, _field, status, _ev in levels
+            {"t": t, "label": label, "status": status,
+             "system_id": system_id, "relation": relation}
+            for t, label, _root, _field, status, _ev,
+            system_id, relation in levels
         ],
         "links": [
             {"from": a, "to": b, "resonance": round(r, 3),

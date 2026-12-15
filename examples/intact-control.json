@@ -1,1 +1,75 @@
-{"levels":[{"evidence":"synthetic control","field":"declared measured","label":"quantum","root":"CONTROL_QUANTUM","status":"measured","t":0},{"evidence":"synthetic control","field":"declared measured","label":"atomic","root":"CONTROL_ATOMIC","status":"measured","t":1},{"evidence":"synthetic control","field":"declared measured","label":"molecular","root":"CONTROL_MOLECULAR","status":"measured","t":2},{"evidence":"synthetic control","field":"declared measured","label":"genomic/DNA","root":"CONTROL_GENOMIC","status":"measured","t":3},{"evidence":"synthetic control","field":"declared measured","label":"cellular","root":"CONTROL_CELLULAR","status":"measured","t":4},{"evidence":"synthetic control","field":"declared measured","label":"tissue","root":"CONTROL_TISSUE","status":"measured","t":5},{"evidence":"synthetic control","field":"declared measured","label":"organismal","root":"CONTROL_ORGANISMAL","status":"measured","t":6}],"name":"Example: intact synthetic control, every level measured"}
+{
+  "levels": [
+    {
+      "evidence": "synthetic control",
+      "field": "declared measured",
+      "label": "quantum",
+      "root": "CONTROL_QUANTUM",
+      "status": "measured",
+      "t": 0,
+      "system_id": "example-system",
+      "relation": "origin"
+    },
+    {
+      "evidence": "synthetic control",
+      "field": "declared measured",
+      "label": "atomic",
+      "root": "CONTROL_ATOMIC",
+      "status": "measured",
+      "t": 1,
+      "system_id": "example-system",
+      "relation": "correlation"
+    },
+    {
+      "evidence": "synthetic control",
+      "field": "declared measured",
+      "label": "molecular",
+      "root": "CONTROL_MOLECULAR",
+      "status": "measured",
+      "t": 2,
+      "system_id": "example-system",
+      "relation": "correlation"
+    },
+    {
+      "evidence": "synthetic control",
+      "field": "declared measured",
+      "label": "genomic/DNA",
+      "root": "CONTROL_GENOMIC",
+      "status": "measured",
+      "t": 3,
+      "system_id": "example-system",
+      "relation": "correlation"
+    },
+    {
+      "evidence": "synthetic control",
+      "field": "declared measured",
+      "label": "cellular",
+      "root": "CONTROL_CELLULAR",
+      "status": "measured",
+      "t": 4,
+      "system_id": "example-system",
+      "relation": "correlation"
+    },
+    {
+      "evidence": "synthetic control",
+      "field": "declared measured",
+      "label": "tissue",
+      "root": "CONTROL_TISSUE",
+      "status": "measured",
+      "t": 5,
+      "system_id": "example-system",
+      "relation": "correlation"
+    },
+    {
+      "evidence": "synthetic control",
+      "field": "declared measured",
+      "label": "organismal",
+      "root": "CONTROL_ORGANISMAL",
+      "status": "measured",
+      "t": 6,
+      "system_id": "example-system",
+      "relation": "correlation"
+    }
+  ],
+  "name": "Example: intact synthetic control, every level measured"
+}
