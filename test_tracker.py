@@ -272,3 +272,42 @@ class TestV146Adversarial(unittest.TestCase):
         self.assertEqual(nucleus.status_of("ghost"), "reported")
         kinds = [e["kind"] for e in nucleus.ledger.entries()]
         self.assertNotIn("PROMOTION", kinds)
+
+
+class TestV147Adversarial(unittest.TestCase):
+    """Seventh audit counterexamples, written before the fix."""
+
+    def _levels(self, relations=None):
+        relations = relations or ["origin"] + ["correlation"] * 6
+        return [(t, f"level{t}", f"ROOT_{t}", "field", "measured",
+                 "evidence", "sys", relations[t]) for t in range(7)]
+
+    def test_nonadjacent_link_never_admissible(self):
+        levels = self._levels()
+        adm = tracker.admissibility(levels, 0, 6, 0.9)
+        self.assertNotEqual(adm["occurrence"], "admissible")
+        self.assertIn("adjacent", adm["occurrence"].lower())
+        self.assertNotIn("compatible", adm["participation"])
+        veto = tracker.veto_decision(levels, 0, 6, 0.9)
+        self.assertFalse(veto.startswith("NO_OBJECTION"), veto)
+        import contextlib
+        import io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            tracker.precision_profile(levels, [(0, 6, 0.9)])
+        out = buf.getvalue()
+        self.assertIn("adjacent", out.lower())
+        self.assertNotIn("compatible, mechanism", out)
+
+    def test_invalid_origin_never_admissible_per_link_or_cli(self):
+        levels = self._levels(relations=["correlation"] * 7)
+        adm = tracker.admissibility(levels, 0, 1, 0.9)
+        self.assertNotEqual(adm["occurrence"], "admissible")
+        self.assertIn("origin", adm["occurrence"].lower())
+        veto = tracker.veto_decision(levels, 0, 1, 0.9)
+        self.assertFalse(veto.startswith("NO_OBJECTION"), veto)
+        report = cli.audit("bad-origin", levels)
+        self.assertTrue(report["verdict"].startswith("TRACKING GAP"))
+        first = report["governance_links"][0]
+        self.assertNotEqual(first["occurrence"], "admissible")
+        self.assertIn("origin", first["occurrence"].lower())

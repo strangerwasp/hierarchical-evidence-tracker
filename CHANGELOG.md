@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.4.7, 2026-12-15
+
+Seventh adversarial audit counterexamples closed. Adjacency and a
+valid chain origin are part of the central relation validation:
+a direct query across rungs, t0 to t6, is not a ladder link and
+never reads admissible, and a chain whose first level does not
+declare origin gives no admissible per-link output and no
+admissible first link in the CLI JSON report while the global
+verdict rejects it. The hypothesis tree names an invalid link
+claim instead of returning a surviving hypothesis on it. The two
+adversarial tests were written before the fix and failed on
+v1.4.6. Verdict diff against v1.4.6: every built-in verdict
+outcome identical, examples and gate controls included; the
+ablation is unchanged. Named output changes: non-adjacent and
+invalid-origin link queries now read restricted with the reason
+named, where they read admissible. 25 unit tests pass, normal
+and under python -O; 71 adversarial checks and 7 invariants pass.
+
 ## v1.4.6, 2026-12-15
 
 Sixth adversarial audit defects closed. Relation validation is

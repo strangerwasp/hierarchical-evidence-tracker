@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Hierarchical evidence tracker, v1.4.6.
+Hierarchical evidence tracker, v1.4.7.
 
 A minimal scalar tracker: a ladder of levels t0 to t6, an evidence
 status per level, and a gate that blocks closure on a simulated,
@@ -141,7 +141,7 @@ def normalize_levels(levels):
 
 def _link_relation_problem(rows, a, b):
     """Central relation validation for one link (v1.4.6, sixth
-    audit). Returns (kind, message): kind None for a closing
+    audit; adjacency and chain origin added v1.4.7, seventh). Returns (kind, message): kind None for a closing
     correlation inside one system, "nonclosing" for a marked
     analogy/hypothesis link, "invalid" for a relation claim the
     data model refuses (correlation across systems, unnamed
@@ -156,6 +156,25 @@ def _link_relation_problem(rows, a, b):
     if lo not in by_t or hi not in by_t:
         return ("invalid",
                 f"link t{a}->t{b} names a level not in the chain")
+    # v1.4.7 (seventh audit): a link is adjacent rungs only.
+    # A direct t0->t6 query is not a ladder link, however
+    # measured the ends and however valid the chain.
+    if hi - lo != 1:
+        return ("invalid",
+                f"link t{a}->t{b} is not an adjacent ladder "
+                f"link; only neighbouring rungs form a link, "
+                f"a jump across rungs is not admissible")
+    # v1.4.7: the chain origin is part of every per-link
+    # judgement. If the first level in chain order does not
+    # declare origin, no per-link output may read admissible
+    # while the global verdict rejects the chain.
+    if rows and rows[0][7] != "origin":
+        return ("invalid",
+                f"first level t{rows[0][0]} relation "
+                f"{rows[0][7]!r} is not 'origin'; the chain "
+                f"origin is declared, never assumed, and no "
+                f"per-link output inherits admissibility from "
+                f"a chain without a valid origin")
     lower, upper = by_t[lo], by_t[hi]
     # Relation lives on the destination row in chain order:
     # the upper level bottom-up, the lower level top-down.
@@ -836,6 +855,18 @@ def competing_hypotheses(case_name, levels, a, b, resonance_value,
     simulated severity enters the same branch as the canonical
     status of its band, named concretely where it differs."""
     (la, ra, sa), (lb, rb, sb) = _link_statuses(levels, a, b)
+    rel_kind, rel_msg = _link_relation_problem(
+        normalize_levels(levels), a, b)
+    if rel_kind == "invalid":
+        # v1.4.7: no surviving hypothesis on an invalid link
+        # claim (non-adjacent jump, invalid origin, correlation
+        # across systems); the tree names the invalidity.
+        msg = f"inconclusive (invalid link claim: {rel_msg})"
+        return [("H1 real participation", msg),
+                ("H2 selection/composition artefact", msg),
+                ("H3 model/simulation artefact", msg),
+                ("H4 omitted variable / field relation not captured",
+                 "minority, untested")]
     worst = worst_link_status(sa, sb)  # diagnostic resonance
     # decides no hypothesis or veto line since v1.4.5
     sev = status_severity(worst)
@@ -1776,7 +1807,7 @@ def show_adversarial_controls_v139():
     import contextlib
     import io
     global KNOWN_STATUSES, WEAK_BASE, WEAK_REACH, CANONICAL_STATUSES
-    print("\n=== Adversarial controls v1.4.6 (SYNTHETIC — not data) ===")
+    print("\n=== Adversarial controls v1.4.7 (SYNTHETIC — not data) ===")
     saved = (dict(STATUS_SEVERITY), set(KNOWN_STATUSES),
              set(WEAK_BASE), set(WEAK_REACH),
              frozenset(CANONICAL_STATUSES))
@@ -2072,7 +2103,7 @@ def show_adversarial_controls_v139():
         STATUS_SEVERITY.clear(); STATUS_SEVERITY.update(saved[0])
         KNOWN_STATUSES, WEAK_BASE, WEAK_REACH = saved[1], saved[2], saved[3]
         CANONICAL_STATUSES = saved[4]
-    print(f"  Adversarial controls v1.4.6: {checks} checks executed, "
+    print(f"  Adversarial controls v1.4.7: {checks} checks executed, "
           f"all passing; severity table restored "
           f"({sorted(STATUS_SEVERITY)}).")
     return checks
@@ -2083,7 +2114,7 @@ def show_adversarial_controls_v139():
 # over random roots is quoted from a one-off measurement; closes
 # when the program can regenerate it on demand.
 def main():
-    print("Hierarchical evidence tracker — v1.4.6 (chip geometry, no raw data)")
+    print("Hierarchical evidence tracker — v1.4.7 (chip geometry, no raw data)")
     print("1024D binary hypervectors, diagnostic threshold 0.676, chain by bundling.")
     print("v1.3: governance layer added (HSDM skeleton); verdicts unchanged.")
     print(f"  {GATE_LINE}")
@@ -2129,7 +2160,7 @@ def main():
     show_adversarial_controls_v139()
     print("  Test G (model) numbers: responders +1.06 open vs +0.34 naloxone")
     print("  (-68%); same suggestion, +1.06 responders vs -0.92 nocebo-leaning.")
-    print("\nv1.4.6: one central relation validation consumed by verdict, admissibility, precision profile and veto, so a correlation claimed across systems is never admissible per link; promotion requires exactly one materialised record, ghost promotions rejected. Case A stays TRACKING GAP, analogy links marked, never sold as one system.")
+    print("\nv1.4.7: adjacency and a valid chain origin are part of the central relation validation, so a jump across rungs and a chain without origin never read admissible per link or in the CLI report. Case A stays TRACKING GAP, analogy links marked, never sold as one system.")
     print("What governance adds: admissibility per claim (a measured")
     print("signature is admissible for occurrence, restricted for")
     print("participation, insufficient for causality), a competing-")
