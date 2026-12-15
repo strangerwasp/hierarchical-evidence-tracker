@@ -1,91 +1,114 @@
 #!/usr/bin/env python3
-"""Ablation of the resonance component, tracker v1.4.4.
+"""Ablation isolating the resonance threshold, tracker v1.4.5.
 
-Four systems on the same inputs:
-  full          tracker.verdict as published (integrity recompute,
-                severity bands, weak base, resonance threshold)
-  no_resonance  severity/status logic only; link values ignored
-  no_severity   resonance only; link integrity recompute + threshold,
-                statuses ignored except through signature generation
-  table_gate    sigma(s0)=0 and every sigma<2; nothing else
+Question: does the resonance threshold decide anything that
+severity plus integrity recomputation do not already decide?
 
-Adversarial chains, all statuses measured:
-  A1 supplied resonance value tampered down on one link
-  A2 signature of one level replaced by an unrelated vector,
-     links recomputed from the tampered signatures
-  A3 root name of one level substituted, honest links
-  A4 intermediate UNKNOWN (cut by status, redundancy check)
+Four systems on the same inputs, one factor changed at a time.
+Severity and typed relations are present in all four:
 
-Embedded bottom-up cases: Case A, Case C, gate controls
-(intact + five weak bases), the two JSON examples.
-Top-down Case D/D2 excluded: reach semantics differ.
+  full_with_threshold    severity + recomputation + threshold
+  recompute_no_threshold severity + recomputation
+  threshold_no_recompute severity + threshold on supplied values
+  severity_only          severity and relations only
+
+full against recompute_no_threshold isolates the threshold given
+recomputation. full against threshold_no_recompute isolates
+recomputation given the threshold. The earlier ablation compared
+the full verdict against a system with neither recomputation nor
+threshold, which cannot separate the two mechanisms (fifth
+adversarial audit).
+
+Cases: ten honest embedded cases (Case A, Case C, intact control,
+five weak bases, two JSON examples loaded through the CLI reader,
+system_id and relation preserved) and five adversarial chains
+with every status measured. A sweep of honest all-measured chains
+counts links below threshold under the production construction.
+Construction is deterministic by SHA-256 of the name; no seed.
 """
-import json
 import pathlib
 import sys
 
 HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE))
+import cli  # noqa: E402
 import tracker as tr  # noqa: E402
 
 TAU = tr.DECISION_THRESHOLD
+GAP = "TRACKING GAP"
+COHERENT = "COHERENT"
 
 
-def decision(text):
-    return "COHERENT" if text.startswith("COHERENT") else "TRACKING GAP"
-
-
-def full(levels, links):
-    return decision(tr.verdict(levels, links)[0])
-
-
-def no_resonance(levels, links):
-    # Severity/status logic of verdict(), link values ignored.
-    # Structural link presence still required.
-    expected = {(i, i + 1) for i in range(6)}
-    seen = {(a, b) for a, b, _r in links}
-    if seen != expected or len(links) != 6:
-        return "TRACKING GAP"
-    if any(s not in tr.KNOWN_STATUSES or tr._reserved_zero(s)
-           for (_t, _l, _r, _f, s, _e, _sys, _rel) in tr.normalize_levels(levels)):
-        return "TRACKING GAP"
+def severity_gate(levels):
+    """Verdict logic minus link integrity and minus threshold:
+    unregistered or reserved-zero status, severity bands, weak
+    base, non-closing relation. This is the common base of all
+    four systems."""
+    rows = tr.normalize_levels(levels)
+    if any(r[4] not in tr.KNOWN_STATUSES or tr._reserved_zero(r[4])
+           for r in rows):
+        return GAP
     if tr._severity_band(levels, "simulated"):
-        return "TRACKING GAP"  # simulated, UNKNOWN, blocked bands
-    base = levels[0][4]
-    if base not in tr.CLOSURE_WORTHY:
-        return "TRACKING GAP"
-    return "COHERENT"
+        return GAP  # simulated, UNKNOWN and blocked bands
+    base = rows[0]
+    if base[4] not in tr.CLOSURE_WORTHY:
+        return GAP
+    if tr._nonclosing_relation_links(levels):
+        return GAP
+    return COHERENT
 
 
-def no_severity(levels, links):
-    problem = tr._link_integrity_problem(levels, links, +1)
-    if problem:
-        return "TRACKING GAP"
+def _structural(links):
+    expected = {(i, i + 1) for i in range(6)}
+    return {(a, b) for a, b, _r in links} == expected \
+        and len(links) == 6
+
+
+def full_with_threshold(levels, links):
+    if severity_gate(levels) == GAP:
+        return GAP
+    if tr._link_integrity_problem(levels, links, +1):
+        return GAP
     if any(r < TAU for _a, _b, r in links):
-        return "TRACKING GAP"
-    return "COHERENT"
+        return GAP
+    return COHERENT
 
 
-def threshold_only(levels, links):
-    # No integrity recompute, no severity: threshold on supplied r.
+def recompute_no_threshold(levels, links):
+    if severity_gate(levels) == GAP:
+        return GAP
+    if tr._link_integrity_problem(levels, links, +1):
+        return GAP
+    return COHERENT
+
+
+def threshold_no_recompute(levels, links):
+    if severity_gate(levels) == GAP:
+        return GAP
+    if not _structural(links):
+        return GAP
     if any(r < TAU for _a, _b, r in links):
-        return "TRACKING GAP"
-    return "COHERENT"
+        return GAP
+    return COHERENT
 
 
-def table_gate(levels, links):
-    sig = [tr.status_severity(s) for (_t, _l, _r, _f, s, _e, _sys, _rel) in tr.normalize_levels(levels)]
-    return "COHERENT" if sig[0] == 0 and all(x < 2 for x in sig) \
-        else "TRACKING GAP"
+def severity_only(levels, links):
+    if severity_gate(levels) == GAP:
+        return GAP
+    if not _structural(links):
+        return GAP
+    return COHERENT
 
 
-SYSTEMS = [("full", full), ("no_resonance", no_resonance),
-           ("no_severity", no_severity), ("table_gate", table_gate)]
+SYSTEMS = [("full_with_threshold", full_with_threshold),
+           ("recompute_no_threshold", recompute_no_threshold),
+           ("threshold_no_recompute", threshold_no_recompute),
+           ("severity_only", severity_only)]
 
 
-def run(name, levels, links):
+def run(name, levels, links, results):
     row = {sys_name: fn(levels, links) for sys_name, fn in SYSTEMS}
-    row["threshold_only"] = threshold_only(levels, links)
+    results[name] = row
     print(f"{name:44s} " + "  ".join(
         f"{k}={v}" for k, v in row.items()))
     print(f"{'':44s} links=" +
@@ -93,106 +116,117 @@ def run(name, levels, links):
     return row
 
 
+def control(statuses=None, roots=None):
+    statuses = statuses or ["measured"] * 7
+    roots = roots or [f"CONTROL_ROOT_T{t}" for t in range(7)]
+    return [(t, f"control t{t}", roots[t], "control", statuses[t],
+             "synthetic", "control-system",
+             "origin" if t == 0 else "correlation")
+            for t in range(7)]
+
+
 def main():
     results = {}
 
-    print("== Embedded bottom-up cases ==")
+    print("== Honest embedded cases ==")
     _s, links = tr.build_chain(tr.LEVELS)
-    results["Case A analogy ladder"] = run(
-        "Case A analogy ladder", tr.LEVELS, links)
+    run("Case A analogy ladder", tr.LEVELS, links, results)
 
     levels_c = [list(r) for r in tr.LEVELS]
-    levels_c[0] = (0, "quantum", "QUANTUM_FIELD_UNKNOWN",
-                   "no data", "UNKNOWN", "none")
-    levels_c[1] = (1, "atomic", "ATOMIC_UNKNOWN",
-                   "no data", "UNKNOWN", "none")
-    levels_c[2] = (2, "molecular", "MOLECULAR_REGENERATION_PROGRAM",
+    levels_c[0] = [0, "quantum", "QUANTUM_FIELD_UNKNOWN", "no data",
+                   "UNKNOWN", "none", "lizard-insertion", "origin"]
+    levels_c[1] = [1, "atomic", "ATOMIC_UNKNOWN", "no data",
+                   "UNKNOWN", "none", "lizard-insertion",
+                   "correlation"]
+    levels_c[2] = [2, "molecular", "MOLECULAR_REGENERATION_PROGRAM",
                    "blastema, Wnt gradient, FGF, Shh", "measured",
-                   "lizard tail program, conserved")
-    levels_c[3] = (3, "genomic/DNA", "DNA_LIZARD_PROGRAM_GENES",
+                   "lizard tail program, conserved",
+                   "lizard-insertion", "correlation"]
+    levels_c[3] = [3, "genomic/DNA", "DNA_LIZARD_PROGRAM_GENES",
                    "Wnt genes in tail blastema, not limb", "measured",
-                   "program genes present, context-dependent")
+                   "program genes present, context-dependent",
+                   "lizard-insertion", "correlation"]
     levels_c = [tuple(r) for r in levels_c]
     _s, links = tr.build_chain(levels_c)
-    results["Case C lizard insertion"] = run(
-        "Case C lizard insertion", levels_c, links)
+    run("Case C lizard insertion", levels_c, links, results)
 
-    closed = [(t, f"control t{t}", f"CONTROL_ROOT_T{t}", "control",
-               "measured", "synthetic") for t in range(7)]
+    closed = control()
     _s, links = tr.build_chain(closed)
-    results["Gate control intact"] = run(
-        "Gate control intact (all measured)", closed, links)
+    run("Gate control intact (all measured)", closed, links, results)
     for weak in ("simulated", "reported", "reproduced_author_code",
                  "UNKNOWN", "blocked"):
-        lv = [list(r) for r in closed]
-        lv[0][4] = weak
-        lv = [tuple(r) for r in lv]
+        lv = control(statuses=[weak] + ["measured"] * 6)
         _s, links = tr.build_chain(lv)
-        results[f"Gate control weak base {weak}"] = run(
-            f"Gate control weak base {weak}", lv, links)
+        run(f"Gate control weak base {weak}", lv, links, results)
 
     for fname in ("weak-base.json", "intact-control.json"):
-        data = json.loads((HERE / "examples" / fname).read_text())
-        levels = [(d["t"], d["label"], d["root"], d["field"],
-                   d["status"], d["evidence"])
-                  for d in data["levels"]]
+        _name, levels = cli.load_case(HERE / "examples" / fname)
         _s, links = tr.build_chain(levels)
-        results[f"Example {fname}"] = run(
-            f"Example {fname}", levels, links)
+        run(f"Example {fname}", levels, links, results)
 
     print("\n== Adversarial, all statuses measured ==")
     sigs, links = tr.build_chain(closed)
     print("honest links:", [round(r, 3) for _a, _b, r in links])
 
-    # A1: supplied resonance value tampered down, t2->t3.
     tampered = [(a, b, 0.500 if (a, b) == (2, 3) else r)
                 for a, b, r in links]
-    results["A1 supplied r tampered"] = run(
-        "A1 supplied r tampered t2->t3 = 0.500", closed, tampered)
-    print("   full reason:", tr.verdict(closed, tampered)[1])
+    run("A1 supplied r tampered t2->t3 = 0.500", closed, tampered,
+        results)
 
-    # A1b: supplied r forged above threshold, still wrong.
-    # Isolates recomputation from threshold: threshold alone
-    # cannot see this, integrity recompute can.
     forged = [(a, b, 0.900 if (a, b) == (2, 3) else r)
               for a, b, r in links]
-    results["A1b supplied r forged 0.900"] = run(
-        "A1b supplied r forged t2->t3 = 0.900", closed, forged)
-    print("   full reason:", tr.verdict(closed, forged)[1])
+    run("A1b supplied r forged t2->t3 = 0.900", closed, forged,
+        results)
 
-    # A2: signature of t3 replaced by unrelated vector; links
-    # recomputed from tampered signatures, statuses untouched.
     bad_sigs = list(sigs)
     bad_sigs[3] = tr.deterministic_vector("TAMPERED_SIGNATURE_T3")
     bad_links = [(i, i + 1, tr.resonance(bad_sigs[i], bad_sigs[i + 1]))
                  for i in range(6)]
-    results["A2 signature replaced"] = run(
-        "A2 signature t3 replaced, links recomputed",
-        closed, bad_links)
-    print("   full reason:", tr.verdict(closed, bad_links)[1])
+    run("A2 signature t3 replaced, links recomputed", closed,
+        bad_links, results)
 
-    # A3: root name substituted at t3, honest chain rebuilt.
-    lv = [list(r) for r in closed]
-    lv[3][2] = "COMPLETELY_UNRELATED_OBJECT"
-    lv = [tuple(r) for r in lv]
+    lv = control(roots=[f"CONTROL_ROOT_T{t}" if t != 3
+                        else "COMPLETELY_UNRELATED_OBJECT"
+                        for t in range(7)])
     _s, links3 = tr.build_chain(lv)
-    results["A3 root substituted"] = run(
-        "A3 root name t3 substituted, honest links", lv, links3)
+    run("A3 root name t3 substituted, honest links", lv, links3,
+        results)
 
-    # A4: intermediate UNKNOWN, cut generated by status itself.
-    lv = [list(r) for r in closed]
-    lv[3][4] = "UNKNOWN"
-    lv = [tuple(r) for r in lv]
+    lv = control(statuses=["measured"] * 3 + ["UNKNOWN"]
+                 + ["measured"] * 3)
     _s, links4 = tr.build_chain(lv)
-    results["A4 intermediate UNKNOWN"] = run(
-        "A4 intermediate UNKNOWN t3", lv, links4)
+    run("A4 intermediate UNKNOWN t3", lv, links4, results)
 
-    print("\n== Diffs against full ==")
-    for name, row in results.items():
-        diffs = [k for k, v in row.items()
-                 if k != "full" and v != row["full"]]
-        print(f"{name:44s} full={row['full']:12s} "
-              f"differs: {diffs if diffs else 'none'}")
+    print("\n== Sweep, honest all-measured chains ==")
+    n_chains = 500
+    below = 0
+    total = 0
+    minimum = 1.0
+    for i in range(n_chains):
+        lv = control(roots=[f"SWEEP_{i}_ROOT_T{t}" for t in range(7)])
+        _s, sweep_links = tr.build_chain(lv)
+        for _a, _b, r in sweep_links:
+            total += 1
+            minimum = min(minimum, r)
+            if r < TAU:
+                below += 1
+    print(f"{n_chains} chains, {total} links, minimum resonance "
+          f"{minimum:.3f}, links below threshold {TAU}: {below}")
+
+    print("\n== Diffs ==")
+    names = list(results)
+    for other in ("recompute_no_threshold",
+                  "threshold_no_recompute", "severity_only"):
+        diffs = [n for n in names
+                 if results[n][other]
+                 != results[n]["full_with_threshold"]]
+        print(f"full_with_threshold vs {other}: "
+              f"{len(diffs)} of {len(names)} cases differ"
+              + (f": {diffs}" if diffs else ""))
+    print("\nDecision rule, declared before the run: if the "
+          "threshold changes no decision beyond severity plus "
+          "recomputation, resonance leaves the gate and stays "
+          "as a secondary diagnostic.")
 
 
 if __name__ == "__main__":

@@ -52,7 +52,8 @@ def audit(name, levels):
         "case": name,
         "verdict": verdict,
         "reason": reason,
-        "threshold": tracker.DECISION_THRESHOLD,
+        "diagnostic_threshold": tracker.DECISION_THRESHOLD,
+        "resonance_role": "secondary diagnostic, not a gate",
         "levels": [
             {"t": t, "label": label, "status": status,
              "system_id": system_id, "relation": relation}
@@ -94,10 +95,11 @@ def main(argv=None):
     for row in report["levels"]:
         print(f"  t{row['t']} {row['label']}: {row['status']}")
     for link in report["links"]:
-        mark = "OK" if link["above_threshold"] else "BROKEN"
+        mark = "above" if link["above_threshold"] else "below"
         print(f"  link t{link['from']}->t{link['to']}: "
               f"resonance {link['resonance']:.3f} [{mark}] "
-              f"(threshold {report['threshold']})")
+              f"(diagnostic threshold "
+              f"{report['diagnostic_threshold']}, not a gate)")
     for g in report["governance_links"]:
         print(f"  link t{g['from']}->t{g['to']}: "
               f"occurrence {g['occurrence']}, "

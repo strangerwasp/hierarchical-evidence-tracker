@@ -9,7 +9,7 @@ probability. Inference is an explicit state. The instrument can
 reject its own builder's interpretation: a chain favourable to the
 author's theory on a weak base returns TRACKING GAP.
 
-Version 1.4.4. Python 3, standard library only. No install step.
+Version 1.4.5. Python 3, standard library only. No install step.
 
 ## Run it
 
@@ -26,7 +26,8 @@ Tests, one command:
 
     python3 -m unittest -v
 
-Resonance ablation, four systems on the same inputs:
+Resonance ablation, four systems on the same inputs, one
+factor changed at a time:
 
     python3 ablation.py
 
@@ -45,7 +46,8 @@ Expected output, abridged:
       t0 quantum: simulated
       t1 atomic: measured
       ...
-      link t0->t1: resonance 0.831 [OK] (threshold 0.676)
+      link t0->t1: resonance 0.831 [above] (diagnostic
+        threshold 0.676, not a gate)
       ...
       link t0->t1: occurrence insufficient (simulated end, not
         observed), participation restricted (hypothetical),
@@ -64,13 +66,16 @@ per-link outputs, printed by the CLI.
 
 ## System identity and relations
 
-Each level names a `system_id` and a `relation` to the previous
-level: `origin` for t0, then `correlation`, `analogy` or
-`hypothesis`. Correlation counts only inside the same system; a
-correlation claim across systems fails closed. Analogy and
-hypothesis links are marked and never close the gate, however
-measured the ends look. The built-in ladder mixes branches, so
-its links are marked analogy, not sold as one system.
+Each level names a unique label, a `system_id` and a `relation`
+to the previous level: `origin` for the first level, then
+`correlation`, `analogy` or `hypothesis`. Correlation counts
+only inside the same system; a correlation claim across systems
+fails closed. Analogy and hypothesis links are marked and never
+close the gate, however measured the ends look. A row without
+`system_id` fails closed; absence never inherits a shared
+identity. Duplicate labels are rejected. The built-in ladder
+mixes branches, so its links are marked analogy, not sold as one
+system.
 
 ## Status vocabulary
 
@@ -96,15 +101,21 @@ code maintenance.
 ## Resonance, stated plainly
 
 Each level has a symbolic root, a 1024-bit vector hashed from a
-name. Resonance between neighbouring signatures discriminates cut
-from transmitting and nothing beyond that. The null is not one
-number, it is three, each derived from the construction: cut link
-0.50, first transmitting link 0.8125, interior transmitting link
-0.90625. The threshold 0.676 sits at equal distance in standard
-deviations between the cut null and the weakest transmitting link.
-Independent roots and related roots give the same distribution,
-because the root is a hash of a name, not a measurement of the
-named thing. A link score of 0.90 is not 90 percent probability.
+name. Resonance between neighbouring signatures is a secondary
+diagnostic, not part of the gate since v1.4.5. The isolated
+ablation in ABLATION.md showed the threshold changes no decision
+beyond severity plus integrity recomputation, 0 of 15 cases, with
+0 of 3,000 honest transmitting links below it. The recomputation
+stays in the gate: a supplied link value must match the value
+computed from the levels. The null is not one number, it is
+three, each derived from the construction: cut link 0.50, first
+transmitting link 0.8125, interior transmitting link 0.90625.
+The diagnostic threshold 0.676 sits at equal distance in standard
+deviations between the cut null and the weakest transmitting
+link. Independent roots and related roots give the same
+distribution, because the root is a hash of a name, not a
+measurement of the named thing. A link score of 0.90 is not 90
+percent probability.
 
 ## Limits
 

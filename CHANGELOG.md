@@ -1,5 +1,33 @@
 # Changelog
 
+## v1.4.5, 2026-12-15
+
+Fifth adversarial audit bypasses closed, resonance decided by
+isolated ablation. Legacy six-field rows are out of production:
+a row without system_id fails closed, absence never inherits a
+shared identity or a correlation relation. The first level must
+declare relation origin. Level labels are unique identifiers;
+duplicate labels are rejected in the verdict and in the nucleus.
+register_level is initial registration only and raises on an
+existing label instead of mutating its status; promotion hits
+exactly one record. The ablation was redone with one factor
+changed at a time, severity and relations in all four systems,
+examples loaded through the CLI reader with system_id and
+relation preserved. Result: full with threshold and
+recomputation without threshold decide the same in 15 of 15
+cases; the threshold changes no decision beyond severity plus
+recomputation. Threshold without recomputation misses the value
+forged to 0.900. A sweep of 500 honest all-measured chains found
+0 of 3,000 links below 0.676, minimum 0.840. By the rule declared
+before the run, resonance leaves the gate and stays as a
+secondary diagnostic in the verdict, top-down reach,
+admissibility, hypotheses and veto. Integrity recomputation
+stays in the gate. Verdict diff against v1.4.4: every built-in
+verdict outcome identical, top-down reach text identical. Named
+text changes: link marks read above or below diagnostic
+threshold, the simulated-base reason names link diagnostics, and
+the veto suspension names the unknown or blocked-severity end.
+
 ## v1.4.4, 2026-12-15
 
 Rule and implementation correspondence, from the fourth

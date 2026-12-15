@@ -14,18 +14,22 @@ statuses across a ladder of levels. It does not measure the world.
   with a mechanism not shown. The instrument records that
   participation was not demonstrated. It does not measure
   participation.
-- Resonance discriminates cut from transmitting and nothing
-  beyond that. Roots are hashes of names. Independent roots and
-  related roots give the same distribution. A link score is not
-  a probability and not evidence of physical continuity.
+- Resonance is a secondary diagnostic, not part of the gate
+  since v1.4.5. The isolated ablation showed the threshold
+  decides nothing beyond severity plus integrity recomputation.
+  Roots are hashes of names. Independent roots and related roots
+  give the same distribution. A link score is not a probability
+  and not evidence of physical continuity.
 - The application cases shipped in tracker.py are exploratory.
   Registration was opt-in per item. They are not a validation
   sample, and no blind evaluation against independent assessors
   has been run.
 - System identity is declared, like status. The code enforces
-  that correlation stays inside one declared system_id and that
-  analogy never closes. It cannot verify that two levels really
-  belong to the system they name.
+  that correlation stays inside one declared system_id, that
+  analogy never closes, that the first level declares origin,
+  and that labels are unique. A row without system_id fails
+  closed. It cannot verify that two levels really belong to the
+  system they name.
 - Promotion authority inside one process is a convention, not
   authentication. The nucleus checks state and evidence kind;
   it does not verify the evidence document behind the kind.
@@ -44,6 +48,7 @@ statuses across a ladder of levels. It does not measure the world.
    writes the anchor to an external record.
 4. causal_evidence_kind. Evidence kinds are typed and checked,
    but which kind a claim has is still author-supplied.
-5. calibrate. The resonance nulls are derived and the threshold
-   is recalibrated in v1.4.3. Regenerating the histogram on
-   demand from archived roots is still open.
+5. calibrate. The resonance nulls are derived, the diagnostic
+   threshold recalibrated in v1.4.3, and resonance removed from
+   the gate in v1.4.5. Regenerating the histogram on demand from
+   archived roots is still open.

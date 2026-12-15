@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Hierarchical evidence tracker, v1.4.4.
+Hierarchical evidence tracker, v1.4.5.
 
 A minimal scalar tracker: a ladder of levels t0 to t6, an evidence
 status per level, and a gate that blocks closure on a simulated,
@@ -14,9 +14,14 @@ does not produce or verify them. Forging every status to "measured"
 yields COHERENT. That is the declared boundary of the instrument,
 not a hidden hole.
 
-Resonance discriminates cut from transmitting and nothing beyond
-that. Roots are hashes of names, not measurements. Independent
-roots and related roots give the same distribution.
+Resonance is a secondary diagnostic, not part of the gate
+(v1.4.5, isolated ablation): the threshold changed no decision
+beyond severity plus integrity recomputation in 15 of 15 cases,
+and 0 of 3,000 honest transmitting links fell below it. The
+recomputation stays: a supplied link value must match the value
+computed from the levels. Roots are hashes of names, not
+measurements. Independent roots and related roots give the same
+distribution.
 
 Run the built-in cases and controls:
     python3 tracker.py
@@ -34,8 +39,12 @@ DIMENSIONS = 1024
 DECISION_THRESHOLD = 0.676  # v1.4.3 recalibration: equal-sigma midpoint
 # between cut null 0.50 (sd 0.0156) and weakest transmitting link,
 # the first, mean 0.8125 (sd 0.0122); interior transmitting mean
-# 0.90625. Resonance discriminates cut vs transmitting only; it
-# carries no continuity signal between independent roots.
+# 0.90625. Since v1.4.5 this is a diagnostic threshold only: the
+# isolated ablation showed it decides nothing beyond severity
+# plus integrity recomputation, so resonance left the gate and
+# stays as a reported diagnostic. It carries no continuity
+# signal between independent roots.
+DIAGNOSTIC_THRESHOLD = DECISION_THRESHOLD
 
 # Explicit partial order of statuses (v1.3.4, DeepSeek audit;
 # governance derivation v1.3.5): only a measured base is
@@ -97,9 +106,10 @@ WEAK_BASE = KNOWN_STATUSES - CLOSURE_WORTHY
 # where relation names the link from the previous level in chain
 # order ("origin" for the first). Correlation counts only inside
 # the same system; analogy/hypothesis across systems is marked
-# and never closes the gate. Legacy 6-tuples normalise to a
-# declared legacy system so old synthetic controls keep their
-# verdicts; new input through the CLI must name both fields.
+# and never closes the gate. Legacy 6-tuples are out of
+# production since v1.4.5 (fifth audit): absence of system_id
+# fails closed, it never inherits a shared identity or a
+# correlation relation by default.
 RELATION_TYPES = frozenset({"origin", "correlation", "analogy",
                             "hypothesis"})
 CLOSING_RELATIONS = frozenset({"correlation"})
@@ -112,13 +122,17 @@ def _check(condition, message="check failed"):
 
 
 def level_parts(row):
-    """Normalise a level row to the 8-field v1.4.4 form."""
+    """Validate a level row in the 8-field form. A legacy
+    6-tuple fails closed (v1.4.5): no system_id is inherited,
+    no relation is assumed."""
     row = tuple(row)
-    if len(row) == 6:
-        return row + ("legacy-unspecified", "correlation")
     if len(row) == 8:
         return row
-    raise ValueError(f"level row has {len(row)} fields, expected 6 or 8")
+    raise ValueError(
+        f"level row has {len(row)} fields, expected 8 "
+        f"(t, label, root, field, status, evidence, system_id, "
+        f"relation); a row without system_id fails closed, "
+        f"absence never inherits a shared identity")
 
 
 def normalize_levels(levels):
@@ -130,6 +144,15 @@ def _system_relation_problem(levels):
     system_id values, an unnamed system, or an unknown relation
     type fails closed."""
     rows = normalize_levels(levels)
+    labels = [row[1] for row in rows]
+    for label in labels:
+        if not isinstance(label, str) or not label.strip():
+            return f"level label {label!r} is not a named identifier"
+        if labels.count(label) > 1:
+            return (f"duplicate level label {label!r}; each level "
+                    f"carries one unique identifier, a duplicated "
+                    f"label would let one operation hit several "
+                    f"records")
     for i, row in enumerate(rows):
         system_id, relation = row[6], row[7]
         if not isinstance(system_id, str) or not system_id.strip():
@@ -138,6 +161,10 @@ def _system_relation_problem(levels):
             return (f"level t{row[0]} relation {relation!r} is not "
                     f"in {sorted(RELATION_TYPES)}")
         if i == 0:
+            if relation != "origin":
+                return (f"first level t{row[0]} relation "
+                        f"{relation!r} is not 'origin'; the chain "
+                        f"origin is declared, never assumed")
             continue
         prev = rows[i - 1]
         if relation == "origin":
@@ -292,7 +319,10 @@ def _link_integrity_problem(levels, links, step):
         return (f"level sequence {ids!r} is not the full ladder "
                 f"{expected_ids}; a segment never inherits the "
                 f"verdict of the whole chain")
-    relation_problem = _system_relation_problem(levels)
+    try:
+        relation_problem = _system_relation_problem(levels)
+    except (ValueError, TypeError, IndexError) as exc:
+        return str(exc)
     if relation_problem:
         return relation_problem
     try:
@@ -429,11 +459,11 @@ def build_chain(levels):
     bundled with the previous level's own vector (a 2-level window,
     like the chip's synthesis window — NOT a cumulative bundle, which
     would saturate toward resonance 1.0 by construction and prove
-    nothing). Resonance is an operational continuity gate over
-    symbolic representations, not independent physical evidence:
-    a link below threshold breaks the verdict, but the number
-    measures identifier geometry, not biological participation
-    (DeepSeek audit 2026-12-13; wording corrected v1.4).
+    nothing). Resonance is a secondary diagnostic over symbolic
+    representations, not independent physical evidence and not
+    part of the gate since v1.4.5: the number measures identifier
+    geometry, not biological participation (DeepSeek audit
+    2026-12-13; isolated ablation v1.4.5).
     UNKNOWN and blocked levels get an unrelated signature, so
     the link resonance falls to ~0.5 (noise) and the verdict is
     TRACKING GAP (blocked: data exists, transmission cut).
@@ -512,6 +542,9 @@ def verdict(levels, links):
     weak_base = [(r[1], r[4]) for r in normalize_levels(levels)
                  if r[0] == base_t and r[4] in WEAK_BASE
                  and r[4] not in CLOSURE_WORTHY]
+    # Diagnostic only (v1.4.5): links below the diagnostic
+    # threshold are named in reasons, they never decide. The
+    # cut that matters is the status severity band above.
     broken = [(a, b, r) for a, b, r in links if r < DECISION_THRESHOLD]
     def _named(rows, canonical):
         return ", ".join(label if s == canonical else f"{label} ({s})"
@@ -534,8 +567,8 @@ def verdict(levels, links):
         if base_simulated:
             return ("TRACKING GAP — base SIMULATED, not measured",
                     f"Simulated levels: {sim_names}. "
-                    f"Links hold ({[(a, b, round(r, 3)) for a, b, r in links]}), "
-                    f"but a simulated base does not close the gap.")
+                    f"Link diagnostics ({[(a, b, round(r, 3)) for a, b, r in links]}) "
+                    f"do not close the gap over a simulated base.")
         # v1.3.6 (DeepSeek audit): only an intermediate level
         # is simulated — say so; "base simulated" would be
         # false here.
@@ -562,11 +595,10 @@ def verdict(levels, links):
                 f"and hypothesis are marked relations, never "
                 f"correlation inside one system, and do not close "
                 f"the gate however measured the ends look.")
-    if broken:
-        return ("TRACKING GAP — link broken",
-                f"Links below threshold 0.676: {broken}.")
     return ("COHERENT (model verdict only, not biological proof)",
-            "Every level supplied, every link above 0.676.")
+            "Every level supplied, chain integrity recomputed, "
+            "no weak or non-closing link. Resonance is reported "
+            "as a diagnostic, not a gate (v1.4.5).")
 
 
 def precision_profile(levels, links):
@@ -602,7 +634,8 @@ def precision_profile(levels, links):
         # reserved for canonical measured/reported/
         # reproduced_author_code ends; a new status, even
         # registered at weak severity, comes out restricted.
-        worst = worst_link_status(sa, sb, r < DECISION_THRESHOLD)
+        worst = worst_link_status(sa, sb)  # status only; resonance
+        # is a diagnostic since v1.4.5 and decides no profile line
         wsev = status_severity(worst)
         if worst == "unregistered":
             part = "none (unregistered status, fails closed)"
@@ -662,12 +695,12 @@ def admissibility(levels, a, b, resonance_value):
     decided by severity BAND, never by literal status name
     (v1.3.8, Gemini 1A): a future status lands in its band
     with its concrete label in the message. "admissible"
-    occurrence requires canonical measured at BOTH ends
-    with resonance above threshold; registration in the
-    severity table alone never inherits it."""
+    occurrence requires canonical measured at BOTH ends on a
+    correlation link; registration in the severity table alone
+    never inherits it. resonance_value is a diagnostic since
+    v1.4.5 and decides nothing here."""
     (la, ra, sa), (lb, rb, sb) = _link_statuses(levels, a, b)
-    worst = worst_link_status(sa, sb,
-                              resonance_value < DECISION_THRESHOLD)
+    worst = worst_link_status(sa, sb)
     if worst == "unregistered":
         return {"occurrence": "insufficient (unregistered status, "
                               "fails closed)",
@@ -715,8 +748,7 @@ def admissibility(levels, a, b, resonance_value):
                 "participation": "insufficient (analogy/hypothesis "
                                  "is not participation)",
                 "causal": "insufficient"}
-    if sa == "measured" and sb == "measured" \
-            and resonance_value >= DECISION_THRESHOLD:
+    if sa == "measured" and sb == "measured":
         return {"occurrence": "admissible",
                 "participation": "restricted (compatible, mechanism "
                                  "not demonstrated per link)",
@@ -742,8 +774,8 @@ def competing_hypotheses(case_name, levels, a, b, resonance_value,
     simulated severity enters the same branch as the canonical
     status of its band, named concretely where it differs."""
     (la, ra, sa), (lb, rb, sb) = _link_statuses(levels, a, b)
-    worst = worst_link_status(sa, sb,
-                              resonance_value < DECISION_THRESHOLD)
+    worst = worst_link_status(sa, sb)  # diagnostic resonance
+    # decides no hypothesis or veto line since v1.4.5
     sev = status_severity(worst)
     end_sevs = (status_severity(sa), status_severity(sb))
     def _band(lo, hi):
@@ -813,8 +845,8 @@ def veto_decision(levels, a, b, resonance_value):
     (la, ra, sa), (lb, rb, sb) = _link_statuses(levels, a, b)
     # Derived from STATUS_SEVERITY (v1.3.5 fix A): worst end
     # decides; unregistered suspends, never "no objection".
-    worst = worst_link_status(sa, sb,
-                              resonance_value < DECISION_THRESHOLD)
+    worst = worst_link_status(sa, sb)  # diagnostic resonance
+    # decides no hypothesis or veto line since v1.4.5
     if worst == "unregistered":
         return ("SUSPENSION (unregistered status, fails closed; "
                 "inference preserved)")
@@ -822,15 +854,7 @@ def veto_decision(levels, a, b, resonance_value):
     if sev >= STATUS_SEVERITY["blocked"]:
         return "SUSPENSION (blocked link; inference preserved)"
     if sev >= STATUS_SEVERITY["UNKNOWN"]:
-        if (resonance_value < DECISION_THRESHOLD
-                and status_severity(sa) < STATUS_SEVERITY["UNKNOWN"]
-                and status_severity(sb) < STATUS_SEVERITY["UNKNOWN"]):
-            # v1.3.7 (Gemini B): both ends known and supplied;
-            # the cut is vector resonance below threshold, not
-            # absent data. Same suspension, honest diagnosis.
-            return ("SUSPENSION (resonance below threshold 0.676 "
-                    "with known statuses; inference preserved)")
-        return "SUSPENSION (unknown/broken end; inference preserved)"
+        return "SUSPENSION (unknown/blocked-severity end; inference preserved)"
     if sev >= STATUS_SEVERITY["simulated"]:
         # The gate rule, named: homologation is suspended while
         # an end is only simulated; the inference stays on record.
@@ -954,7 +978,8 @@ def audit_checklist(case_name, levels):
          f"(documented exclusions; internal source exclusions "
          f"beyond these unknown)"),
         ("transformations",
-         "registered (window-2 bundling, threshold 0.676) [I]"),
+         "registered (window-2 bundling; resonance diagnostic "
+         "threshold 0.676, not a gate) [I]"),
         ("H4 omitted variable",
          "not exercised in this case: no omitted variable "
          "named per link (minority, untested preserved)"),
@@ -1067,17 +1092,38 @@ class Nucleus:
     REPRODUCED_AUTHOR_CODE_EVIDENCE = {"author_code_reproduction"}
 
     def __init__(self, ledger, levels=None):
-        """Stateful nucleus (v1.4.4): promotion operates on the
-        registered levels, checks the level exists and that old
-        is its current status, and updates the state on success.
-        The actor string is an interface convention, not
-        authentication; authority inside one process is declared,
-        not proved."""
+        """Stateful nucleus (v1.4.4, hardened v1.4.5): promotion
+        operates on the registered levels, checks the level
+        exists and that old is its current status, and updates
+        exactly one record on success. The label is the unique
+        level identifier; duplicate labels are rejected at
+        construction. The actor string is an interface
+        convention, not authentication; authority inside one
+        process is declared, not proved."""
         self.ledger = ledger
         self._levels = [list(r) for r in normalize_levels(levels or [])]
+        labels = [r[1] for r in self._levels]
+        for label in labels:
+            if labels.count(label) > 1:
+                raise ValueError(
+                    f"duplicate level label {label!r}; each level "
+                    f"carries one unique identifier")
         self._state = {r[1]: r[4] for r in self._levels}
 
     def register_level(self, label, status):
+        """Initial registration only (v1.4.5). Registering an
+        existing label raises instead of mutating its status;
+        changing a registered level goes through promote()."""
+        if label in self._state:
+            raise ValueError(
+                f"level {label!r} is already registered with "
+                f"status {self._state[label]!r}; register_level "
+                f"is initial registration only, use promote() "
+                f"to change a registered level")
+        if status not in KNOWN_STATUSES:
+            raise ValueError(
+                f"status {status!r} is not in the recognised "
+                f"vocabulary {sorted(KNOWN_STATUSES)}")
         self._state[label] = status
 
     def status_of(self, label):
@@ -1188,10 +1234,18 @@ class Nucleus:
                 f"on {evidence_kind}")
             return False, ("reproduced_author_code requires an "
                            "author-code reproduction as evidence")
+        matching = [row for row in self._levels
+                    if row[1] == level_label]
+        if len(matching) > 1:
+            self.ledger.append(
+                "REJECTED_PROMOTION",
+                f"{level_label} {old}->{new} (duplicate records)")
+            return False, (f"{len(matching)} records carry label "
+                           f"{level_label!r}; promotion hits "
+                           f"exactly one record or none")
         self._state[level_label] = new
-        for row in self._levels:
-            if row[1] == level_label:
-                row[4] = new
+        if matching:
+            matching[0][4] = new
         self.ledger.append("PROMOTION",
                            f"{level_label} {old}->{new} ({evidence_kind})")
         return True, "promoted, state updated and registered"
@@ -1307,7 +1361,8 @@ def constitutional_invariants():
 
     unknown_sig = deterministic_vector("UNKNOWN_SIG_t0")
     known_sig = symbolic_root("QUANTUM_FIELD_TUBULIN_613THZ")
-    results.append(("INV-T6 unknown is not zero, lacuna not filled",
+    results.append(("INV-T6 unknown is not zero, lacuna not filled "
+                    "(diagnostic construction check)",
                     resonance(unknown_sig, known_sig)
                     < DECISION_THRESHOLD,
                     "UNKNOWN stays UNKNOWN after bundling"))
@@ -1326,7 +1381,8 @@ COMPONENT_LABELS = [
     ("SIDIS template (heuristic only, vs null models)", "H/E"),
     ("window-2 bundling, 1024D geometry (binary/decorative "
      "for decision today; does not validate physical coherence)", "I"),
-    ("decision threshold 0.676 (v1.4.3 recalibration, cut vs transmitting)", "I"),
+    ("diagnostic threshold 0.676 (v1.4.3 recalibration; out of "
+     "the gate since v1.4.5 isolated ablation)", "I"),
     ("resonance semantics (near-binary by construction)", "I"),
     ("DecaNet operators (mean synthesis, x1.2/x0.8)", "I"),
     ("613 THz peak / QT45 atomic structure", "E"),
@@ -1350,8 +1406,9 @@ def show_case(name, levels):
         print(f"      field: {field}")
         print(f"      evidence: {ev}")
     for a, b, r in links:
-        mark = "OK " if r >= DECISION_THRESHOLD else "BROKEN"
-        print(f"  link t{a}->t{b}: resonance {r:.3f} [{mark}] (threshold 0.676)")
+        mark = "above" if r >= DECISION_THRESHOLD else "below"
+        print(f"  link t{a}->t{b}: resonance {r:.3f} [{mark} diagnostic "
+              f"threshold 0.676]")
     gov = governance_data(name, levels, links)  # blind: before verdict
     v, reason = verdict(levels, links)
     print(f"  VERDICT: {v}")
@@ -1488,7 +1545,14 @@ def verdict_topdown(levels_desc, links):
                 f"{', '.join(f'{label} ({s})' for label, s in unregistered)}. "
                 f"Register the status in the severity table first; "
                 f"top-down reach is not declared over it.")
-    broken = [(a, b) for a, b, r in links if r < DECISION_THRESHOLD]
+    # Reach stops where a level's status cuts transmission
+    # (severity at UNKNOWN band or worse), never on the
+    # resonance diagnostic (v1.4.5).
+    rows_desc = normalize_levels(levels_desc)
+    broken = [(rows_desc[i - 1][0], rows_desc[i][0])
+              for i in range(1, len(rows_desc))
+              if _cuts_signal(rows_desc[i][4])
+              or _cuts_signal(rows_desc[i - 1][4])]
     # Severity bands, not literals (v1.3.6), as in verdict().
     unknown = [label if s == "UNKNOWN" else f"{label} ({s})"
                for label, s in
@@ -1536,8 +1600,9 @@ def show_case_topdown(name, levels_desc):
         print(f"      field: {field}")
         print(f"      evidence: {ev}")
     for a, b, r in links:
-        mark = "OK " if r >= DECISION_THRESHOLD else "BROKEN"
-        print(f"  link t{a}->t{b}: resonance {r:.3f} [{mark}] (threshold 0.676)")
+        mark = "above" if r >= DECISION_THRESHOLD else "below"
+        print(f"  link t{a}->t{b}: resonance {r:.3f} [{mark} diagnostic "
+              f"threshold 0.676]")
     v, reason = verdict_topdown(levels_desc, links)
     print(f"  VERDICT: {v}")
     print(f"  Reason: {reason}")
@@ -1545,16 +1610,15 @@ def show_case_topdown(name, levels_desc):
     print_governance(name, levels_desc, gov)
 
 
-GATE_LINE = ("Resonance gate is numeric-binary: known (measured / "
-             "reported / reproduced_author_code) vs unknown/blocked; "
-             "closure additionally requires a measured base — "
-             "reported/reproduced_author_code bases do not close. "
-             "Resonance is NOT probability (null 0.500, threshold "
-             "0.676, signal ~0.87-0.91 depending on roots, 0.906 "
-             "mean for random roots; synthetic control with "
-             "specific roots prints 0.866-0.876); measured vs "
-             "reported lives in the precision profile and the "
-             "base-closure rule.")
+GATE_LINE = ("The gate is severity plus integrity recomputation: "
+             "closure requires a measured base, no simulated, "
+             "UNKNOWN or blocked level, correlation inside one "
+             "declared system, and supplied link values matching "
+             "recomputation. Resonance is a secondary diagnostic "
+             "since v1.4.5, NOT probability (null 0.500, "
+             "diagnostic threshold 0.676, signal ~0.87-0.91 "
+             "depending on roots); measured vs reported lives "
+             "in the precision profile and the base-closure rule.")
 
 
 def show_gate_controls():
@@ -1566,7 +1630,9 @@ def show_gate_controls():
     print("\n=== Gate controls (SYNTHETIC — not data) ===")
     print(f"  {GATE_LINE}")
     closed = [(t, f"control t{t}", f"CONTROL_ROOT_T{t}", "control",
-               "measured", "synthetic") for t in range(7)]
+               "measured", "synthetic", "control-system",
+               "origin" if t == 0 else "correlation")
+              for t in range(7)]
     _s, links = build_chain(closed)
     v, reason = verdict(closed, links)
     print(f"  SYNTHETIC closed chain (all measured): links "
@@ -1631,7 +1697,7 @@ def show_adversarial_controls_v139():
     import contextlib
     import io
     global KNOWN_STATUSES, WEAK_BASE, WEAK_REACH, CANONICAL_STATUSES
-    print("\n=== Adversarial controls v1.4.4 (SYNTHETIC — not data) ===")
+    print("\n=== Adversarial controls v1.4.5 (SYNTHETIC — not data) ===")
     saved = (dict(STATUS_SEVERITY), set(KNOWN_STATUSES),
              set(WEAK_BASE), set(WEAK_REACH),
              frozenset(CANONICAL_STATUSES))
@@ -1651,7 +1717,9 @@ def show_adversarial_controls_v139():
         WEAK_REACH = {x for x in WEAK_BASE
                       if STATUS_SEVERITY[x] < STATUS_SEVERITY["UNKNOWN"]}
         closed = [(t, f"control t{t}", f"CONTROL_ROOT_T{t}",
-                   "control", "measured", "synthetic")
+                   "control", "measured", "synthetic",
+                   "control-system",
+                   "origin" if t == 0 else "correlation")
                   for t in range(7)]
         # 1a: severity-0 impostor at base and intermediate.
         for pos in (0, 3):
@@ -1686,7 +1754,10 @@ def show_adversarial_controls_v139():
               "axis total; occurrence axis declared). PASS")
         # Gemini A: top-down guard, unregistered and impostor.
         desc = [(6 - i, f"control t{6 - i}", f"CONTROL_ROOT_T{6 - i}",
-                 "control", "measured", "synthetic") for i in range(7)]
+                 "control", "measured", "synthetic",
+                 "control-system",
+                 "origin" if i == 0 else "correlation")
+                for i in range(7)]
         for bad in ("nao_registrado", "X_sev0"):
             lv = [list(r) for r in desc]; lv[3][4] = bad
             lv = [tuple(r) for r in lv]
@@ -1697,16 +1768,18 @@ def show_adversarial_controls_v139():
             checks += 1
         print("  A top-down guard fails closed with explicit "
               "prefix. PASS")
-        # Gemini B: veto diagnosis distinguishes resonance cut.
+        # Gemini B, updated v1.4.5: resonance is diagnostic;
+        # a low value with measured ends suspends nothing,
+        # an UNKNOWN end still suspends by status.
         v_res = veto_decision(closed, 0, 1, 0.5)
         lv = [list(r) for r in closed]; lv[1][4] = "UNKNOWN"
         lv = [tuple(r) for r in lv]
         v_unk = veto_decision(lv, 0, 1, 0.9)
-        _check(v_res.startswith("SUSPENSION") and "resonance" in v_res, v_res)
+        _check(v_res.startswith("NO_OBJECTION"), v_res)
         _check(v_unk.startswith("SUSPENSION") and "unknown" in v_unk, v_unk)
         checks += 2
-        print("  B veto distinguishes resonance cut from absent "
-              "data; suspension unchanged. PASS")
+        print("  B veto: low resonance diagnostic suspends "
+              "nothing; UNKNOWN end suspends by status. PASS")
         # Gemini C: temporal boundaries, fail closed.
         _check(supports_prior_claim(5, 5, True))
         _check(supports_prior_claim(5, 5, False))
@@ -1886,8 +1959,9 @@ def show_adversarial_controls_v139():
         # resonance, non-sequence links. All fail closed;
         # none raises, none inherits coherence/reach.
         def _lv(ts, status="measured"):
-            return [(t, f"l{t}", f"ROOT{t}", "f", status, "ev")
-                    for t in ts]
+            return [(t, f"l{i}_{t}", f"ROOT{t}", "f", status, "ev",
+                     "sys", "origin" if i == 0 else "correlation")
+                    for i, t in enumerate(ts)]
         for bad_levels, bad_links in [
                 (_lv([0, 2]), [(0, 1, 1.0)]),
                 (_lv([5, 6]), [(5, 6, 1.0)]),
@@ -1919,7 +1993,7 @@ def show_adversarial_controls_v139():
         STATUS_SEVERITY.clear(); STATUS_SEVERITY.update(saved[0])
         KNOWN_STATUSES, WEAK_BASE, WEAK_REACH = saved[1], saved[2], saved[3]
         CANONICAL_STATUSES = saved[4]
-    print(f"  Adversarial controls v1.4.4: {checks} checks executed, "
+    print(f"  Adversarial controls v1.4.5: {checks} checks executed, "
           f"all passing; severity table restored "
           f"({sorted(STATUS_SEVERITY)}).")
     return checks
@@ -1930,8 +2004,8 @@ def show_adversarial_controls_v139():
 # over random roots is quoted from a one-off measurement; closes
 # when the program can regenerate it on demand.
 def main():
-    print("Hierarchical evidence tracker — v1.4.4 (chip geometry, no raw data)")
-    print("1024D binary hypervectors, threshold 0.676, chain by bundling.")
+    print("Hierarchical evidence tracker — v1.4.5 (chip geometry, no raw data)")
+    print("1024D binary hypervectors, diagnostic threshold 0.676, chain by bundling.")
     print("v1.3: governance layer added (HSDM skeleton); verdicts unchanged.")
     print(f"  {GATE_LINE}")
     print_component_labels()
@@ -1945,14 +2019,18 @@ def main():
     body_scaling()
     # Case C — insertion, lizard regeneration: DNA measured, base unknown.
     levels_c = [list(row) for row in LEVELS]
-    levels_c[0] = (0, "quantum", "QUANTUM_FIELD_UNKNOWN", "no data", "UNKNOWN", "none")
-    levels_c[1] = (1, "atomic", "ATOMIC_UNKNOWN", "no data", "UNKNOWN", "none")
+    levels_c[0] = (0, "quantum", "QUANTUM_FIELD_UNKNOWN", "no data",
+                   "UNKNOWN", "none", "lizard-insertion", "origin")
+    levels_c[1] = (1, "atomic", "ATOMIC_UNKNOWN", "no data",
+                   "UNKNOWN", "none", "lizard-insertion", "correlation")
     levels_c[2] = (2, "molecular", "MOLECULAR_REGENERATION_PROGRAM",
                    "blastema, Wnt gradient, FGF, Shh", "measured",
-                   "lizard tail program, conserved")
+                   "lizard tail program, conserved",
+                   "lizard-insertion", "correlation")
     levels_c[3] = (3, "genomic/DNA", "DNA_LIZARD_PROGRAM_GENES",
                    "Wnt genes in tail blastema, not limb", "measured",
-                   "program genes present, context-dependent")
+                   "program genes present, context-dependent",
+                   "lizard-insertion", "correlation")
     show_case("Case C — lizard regeneration insertion (DNA measured, base UNKNOWN)",
               [tuple(r) for r in levels_c])
     # Case D — top-down: will / placebo, t6 -> t0.
@@ -1972,7 +2050,7 @@ def main():
     show_adversarial_controls_v139()
     print("  Test G (model) numbers: responders +1.06 open vs +0.34 naloxone")
     print("  (-68%); same suggestion, +1.06 responders vs -0.92 nocebo-leaning.")
-    print("\nv1.4.4: system identity and typed relations enforced, promotion updates state, checks active under python -O. Case A stays TRACKING GAP, analogy links marked, never sold as one system.")
+    print("\nv1.4.5: legacy rows fail closed without inherited identity, register_level is initial registration only, duplicate labels rejected, resonance out of the gate as a secondary diagnostic after the isolated ablation. Case A stays TRACKING GAP, analogy links marked, never sold as one system.")
     print("What governance adds: admissibility per claim (a measured")
     print("signature is admissible for occurrence, restricted for")
     print("participation, insufficient for causality), a competing-")

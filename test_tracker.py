@@ -26,7 +26,8 @@ class TestGate(unittest.TestCase):
     def test_every_weak_base_closes(self):
         for status in sorted(tracker.WEAK_BASE):
             levels = [(t, f"level{t}", f"ROOT_{t}", "field",
-                       status if t == 0 else "measured", "evidence")
+                       status if t == 0 else "measured", "evidence",
+                       "sys", "origin" if t == 0 else "correlation")
                       for t in range(7)]
             _sigs, links = tracker.build_chain(levels)
             verdict, _reason = tracker.verdict(levels, links)
@@ -130,3 +131,86 @@ class TestV144Adversarial(unittest.TestCase):
             "Case A renamed", levels, 3, 4, 0.9))
         self.assertNotIn("neutrophils",
                          hyps["H2 selection/composition artefact"])
+
+
+class TestV145Adversarial(unittest.TestCase):
+    """Fifth audit bypasses, written before the fix."""
+
+    def _levels(self, systems=None, relations=None, status="measured",
+                labels=None):
+        systems = systems or ["sys"] * 7
+        relations = relations or ["origin"] + ["correlation"] * 6
+        labels = labels or [f"level{t}" for t in range(7)]
+        return [(t, labels[t], f"ROOT_{t}", "field", status,
+                 "evidence", systems[t], relations[t]) for t in range(7)]
+
+    def test_legacy_six_tuple_fails_closed_no_inherited_identity(self):
+        legacy = [(t, f"level{t}", f"ROOT_{t}", "field", "measured",
+                   "evidence") for t in range(7)]
+        with self.assertRaises(ValueError):
+            tracker.build_chain(legacy)
+        verdict, reason = tracker.verdict(
+            legacy, [(i, i + 1, 0.9) for i in range(6)])
+        self.assertTrue(verdict.startswith("TRACKING GAP"), verdict)
+        self.assertIn("system_id", reason)
+
+    def test_first_level_must_be_origin(self):
+        levels = self._levels(relations=["correlation"] * 7)
+        _s, links = tracker.build_chain(levels)
+        verdict, reason = tracker.verdict(levels, links)
+        self.assertTrue(verdict.startswith("TRACKING GAP"), verdict)
+        self.assertIn("origin", reason)
+
+    def test_duplicate_label_rejected(self):
+        labels = [f"level{t}" for t in range(7)]
+        labels[3] = labels[2]
+        levels = self._levels(labels=labels)
+        _s, links = tracker.build_chain(levels)
+        verdict, reason = tracker.verdict(levels, links)
+        self.assertTrue(verdict.startswith("TRACKING GAP"), verdict)
+        self.assertIn("duplicate", reason.lower())
+        with self.assertRaises(ValueError):
+            tracker.Nucleus(tracker.Ledger(), levels)
+
+    def test_register_level_initial_only_no_mutation(self):
+        levels = self._levels(status="reported")
+        nucleus = tracker.Nucleus(tracker.Ledger(), levels)
+        with self.assertRaises(ValueError):
+            nucleus.register_level("level4", "measured")
+        self.assertEqual(nucleus.status_of("level4"), "reported")
+        nucleus.register_level("new-level", "reported")
+        with self.assertRaises(ValueError):
+            nucleus.register_level("new-level", "measured")
+        self.assertEqual(nucleus.status_of("new-level"), "reported")
+
+    def test_promotion_hits_exactly_one_record(self):
+        levels = self._levels(status="reported")
+        nucleus = tracker.Nucleus(tracker.Ledger(), levels)
+        ok, _ = nucleus.promote("nucleus", "level4", "reported",
+                                "measured", "direct_measurement")
+        self.assertTrue(ok)
+        changed = [r for r in nucleus.levels_snapshot()
+                   if r[4] == "measured"]
+        self.assertEqual(len(changed), 1)
+        self.assertEqual(changed[0][1], "level4")
+
+    def test_resonance_below_threshold_is_diagnostic_not_gate(self):
+        # Honest chain, every status measured, but force the
+        # diagnostic comparison: verdict must not close on the
+        # threshold. Tampered supplied values still fail by
+        # recomputation, which is the integrity check that stays.
+        levels = self._levels()
+        _s, links = tracker.build_chain(levels)
+        verdict, _reason = tracker.verdict(levels, links)
+        self.assertTrue(verdict.startswith("COHERENT"), verdict)
+        tampered = [(a, b, 0.500 if (a, b) == (2, 3) else r)
+                    for a, b, r in links]
+        verdict, reason = tracker.verdict(levels, tampered)
+        self.assertTrue(verdict.startswith("TRACKING GAP"), verdict)
+        self.assertIn("recomputed", reason)
+        # Per-link governance: a low diagnostic value with
+        # measured ends does not suspend by itself.
+        adm = tracker.admissibility(levels, 2, 3, 0.500)
+        self.assertEqual(adm["occurrence"], "admissible")
+        veto = tracker.veto_decision(levels, 2, 3, 0.500)
+        self.assertTrue(veto.startswith("NO_OBJECTION"), veto)
