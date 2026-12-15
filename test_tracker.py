@@ -311,3 +311,52 @@ class TestV147Adversarial(unittest.TestCase):
         first = report["governance_links"][0]
         self.assertNotEqual(first["occurrence"], "admissible")
         self.assertIn("origin", first["occurrence"].lower())
+
+
+class TestV148Adversarial(unittest.TestCase):
+    """Eighth audit defects, written before the fix."""
+
+    def _levels(self, relation="analogy", status="measured"):
+        relations = ["origin", relation] + ["correlation"] * 5
+        systems = ["a", "b", "b", "b", "b", "b", "b"]
+        return [(t, f"level{t}", f"ROOT_{t}", "field", status,
+                 "evidence", systems[t], relations[t]) for t in range(7)]
+
+    def test_nonclosing_never_h1_surviving_compatible(self):
+        for relation in ("analogy", "hypothesis"):
+            for status in ("measured", "reported",
+                           "reproduced_author_code"):
+                levels = self._levels(relation, status)
+                hyps = dict(tracker.competing_hypotheses(
+                    "Synthetic", levels, 0, 1, 0.9))
+                h1 = hyps["H1 real participation"].lower()
+                self.assertNotIn("surviving", h1, (relation, status, h1))
+                self.assertNotIn("compatible", h1, (relation, status, h1))
+                self.assertIn("not applicable", h1, (relation, status, h1))
+                # Alternatives preserved, scientific hypothesis
+                # neither confirmed nor falsified by the link type.
+                self.assertIn("neither confirmed nor falsified", h1)
+                for key in ("H2 selection/composition artefact",
+                            "H3 model/simulation artefact",
+                            "H4 omitted variable / field relation not captured"):
+                    self.assertTrue(hyps[key].strip(), key)
+                    self.assertNotIn("refuted", hyps[key].lower(), key)
+
+    def test_duplicate_t_rejected_in_direct_queries(self):
+        levels = [(t, f"level{t}", f"ROOT_{t}", "field", "measured",
+                   "evidence", "sys",
+                   "origin" if t == 0 else "correlation")
+                  for t in range(7)]
+        dup = levels[:2] + [levels[1]] + levels[2:]
+        adm = tracker.admissibility(dup, 0, 1, 0.9)
+        self.assertNotEqual(adm["occurrence"], "admissible")
+        self.assertIn("duplicate", adm["occurrence"].lower())
+        self.assertNotIn("compatible", adm["participation"])
+        hyps = dict(tracker.competing_hypotheses(
+            "Synthetic", dup, 0, 1, 0.9))
+        h1 = hyps["H1 real participation"].lower()
+        self.assertNotIn("surviving", h1)
+        self.assertIn("duplicate", h1)
+        veto = tracker.veto_decision(dup, 0, 1, 0.9)
+        self.assertFalse(veto.startswith("NO_OBJECTION"), veto)
+        self.assertIn("duplicate", veto.lower())

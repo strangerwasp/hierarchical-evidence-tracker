@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Hierarchical evidence tracker, v1.4.7.
+Hierarchical evidence tracker, v1.4.8.
 
 A minimal scalar tracker: a ladder of levels t0 to t6, an evidence
 status per level, and a gate that blocks closure on a simulated,
@@ -139,9 +139,25 @@ def normalize_levels(levels):
     return [level_parts(row) for row in levels]
 
 
+def _duplicate_t_problem(rows):
+    """Duplicate level identifier t, or None (v1.4.8, eighth
+    audit). Checked before any dictionary keyed by t is built,
+    so a duplicated record can never silently overwrite the
+    first one in a direct per-link query."""
+    seen = set()
+    for row in rows:
+        if row[0] in seen:
+            return (f"duplicate level identifier t{row[0]}; each "
+                    f"rung carries exactly one record, a duplicated "
+                    f"t makes the link ambiguous")
+        seen.add(row[0])
+    return None
+
+
 def _link_relation_problem(rows, a, b):
     """Central relation validation for one link (v1.4.6, sixth
-    audit; adjacency and chain origin added v1.4.7, seventh). Returns (kind, message): kind None for a closing
+    audit; adjacency and chain origin added v1.4.7, seventh;
+    duplicate t rejected v1.4.8, eighth). Returns (kind, message): kind None for a closing
     correlation inside one system, "nonclosing" for a marked
     analogy/hypothesis link, "invalid" for a relation claim the
     data model refuses (correlation across systems, unnamed
@@ -151,6 +167,9 @@ def _link_relation_problem(rows, a, b):
     admissibility, precision_profile and veto_decision all
     consume this one result, so no per-link output can call
     admissible what the global verdict rejects."""
+    dup = _duplicate_t_problem(rows)
+    if dup:
+        return ("invalid", dup)
     by_t = {row[0]: row for row in rows}
     lo, hi = min(a, b), max(a, b)
     if lo not in by_t or hi not in by_t:
@@ -679,7 +698,9 @@ def precision_profile(levels, links):
              "reproduced_author_code": "evidence (author code)",
              "simulated": "inference", "UNKNOWN": "unknown",
              "blocked": "blockage"}
-    by_t = {r[0]: (r[1], r[2], r[4]) for r in normalize_levels(levels)}
+    rows0 = normalize_levels(levels)
+    dup = _duplicate_t_problem(rows0)
+    by_t = {} if dup else {r[0]: (r[1], r[2], r[4]) for r in rows0}
     print("  Precision profile (v1.2 — profile, not a single score):")
     for t, label, root, _field, status, _ev, _sys, _rel in normalize_levels(levels):
         # Unregistered status fails closed here too (v1.3.5):
@@ -690,7 +711,6 @@ def precision_profile(levels, links):
               f"state={st}")
     rows = normalize_levels(levels)
     for a, b, r in links:
-        sa, sb = by_t[a][2], by_t[b][2]
         rel_kind, rel_msg = _link_relation_problem(rows, a, b)
         if rel_kind is not None:
             # v1.4.6: analogy/hypothesis and invalid relation
@@ -698,6 +718,7 @@ def precision_profile(levels, links):
             print(f"    link t{a}->t{b}: participation="
                   f"none ({rel_msg}; not participation)")
             continue
+        sa, sb = by_t[a][2], by_t[b][2]
         # Participation derives from worst_link_status
         # (v1.3.6, Gemini audit), like admissibility: no
         # permissive "compatible" default. "compatible" is
@@ -769,7 +790,6 @@ def admissibility(levels, a, b, resonance_value):
     correlation link; registration in the severity table alone
     never inherits it. resonance_value is a diagnostic since
     v1.4.5 and decides nothing here."""
-    (la, ra, sa), (lb, rb, sb) = _link_statuses(levels, a, b)
     rel_kind, rel_msg = _link_relation_problem(
         normalize_levels(levels), a, b)
     if rel_kind == "invalid":
@@ -780,6 +800,7 @@ def admissibility(levels, a, b, resonance_value):
                 "participation": "insufficient (invalid relation "
                                  "claim is not participation)",
                 "causal": "insufficient"}
+    (la, ra, sa), (lb, rb, sb) = _link_statuses(levels, a, b)
     worst = worst_link_status(sa, sb)
     if worst == "unregistered":
         return {"occurrence": "insufficient (unregistered status, "
@@ -854,7 +875,6 @@ def competing_hypotheses(case_name, levels, a, b, resonance_value,
     never literal membership: a future status at UNKNOWN or
     simulated severity enters the same branch as the canonical
     status of its band, named concretely where it differs."""
-    (la, ra, sa), (lb, rb, sb) = _link_statuses(levels, a, b)
     rel_kind, rel_msg = _link_relation_problem(
         normalize_levels(levels), a, b)
     if rel_kind == "invalid":
@@ -867,6 +887,29 @@ def competing_hypotheses(case_name, levels, a, b, resonance_value,
                 ("H3 model/simulation artefact", msg),
                 ("H4 omitted variable / field relation not captured",
                  "minority, untested")]
+    if rel_kind == "nonclosing":
+        # v1.4.8 (eighth audit): an analogy or hypothesis link
+        # is not correlation inside one system, however measured,
+        # reported or reproduced the ends are. H1 is not
+        # applicable as participation on this link. That is a
+        # statement about the link type, not a verdict on the
+        # science: the underlying hypothesis is neither
+        # confirmed nor falsified here, and the alternatives
+        # stay preserved, none eliminated.
+        h1 = (f"not applicable as participation ({rel_msg}; "
+              f"the scientific hypothesis is neither confirmed "
+              f"nor falsified by this link type)")
+        h2 = documented_h2 or (
+            "minority, untested (selection/composition artefact "
+            "preserved; a non-closing link tests no participation)")
+        return [("H1 real participation", h1),
+                ("H2 selection/composition artefact", h2),
+                ("H3 model/simulation artefact",
+                 "inconclusive (model artefact not excluded; "
+                 "alternative preserved)"),
+                ("H4 omitted variable / field relation not captured",
+                 "minority, untested")]
+    (la, ra, sa), (lb, rb, sb) = _link_statuses(levels, a, b)
     worst = worst_link_status(sa, sb)  # diagnostic resonance
     # decides no hypothesis or veto line since v1.4.5
     sev = status_severity(worst)
@@ -935,11 +978,11 @@ def veto_decision(levels, a, b, resonance_value):
     and 'no objection detected' does not certify truth.
     Decided by severity band (v1.3.8), concrete label named
     for a non-canonical status in its band."""
-    (la, ra, sa), (lb, rb, sb) = _link_statuses(levels, a, b)
     rel_kind, rel_msg = _link_relation_problem(
         normalize_levels(levels), a, b)
     if rel_kind == "invalid":
         return (f"SUSPENSION ({rel_msg}; inference preserved)")
+    (la, ra, sa), (lb, rb, sb) = _link_statuses(levels, a, b)
     # Derived from STATUS_SEVERITY (v1.3.5 fix A): worst end
     # decides; unregistered suspends, never "no objection".
     worst = worst_link_status(sa, sb)  # diagnostic resonance
@@ -1807,7 +1850,7 @@ def show_adversarial_controls_v139():
     import contextlib
     import io
     global KNOWN_STATUSES, WEAK_BASE, WEAK_REACH, CANONICAL_STATUSES
-    print("\n=== Adversarial controls v1.4.7 (SYNTHETIC — not data) ===")
+    print("\n=== Adversarial controls v1.4.8 (SYNTHETIC — not data) ===")
     saved = (dict(STATUS_SEVERITY), set(KNOWN_STATUSES),
              set(WEAK_BASE), set(WEAK_REACH),
              frozenset(CANONICAL_STATUSES))
@@ -2103,7 +2146,7 @@ def show_adversarial_controls_v139():
         STATUS_SEVERITY.clear(); STATUS_SEVERITY.update(saved[0])
         KNOWN_STATUSES, WEAK_BASE, WEAK_REACH = saved[1], saved[2], saved[3]
         CANONICAL_STATUSES = saved[4]
-    print(f"  Adversarial controls v1.4.7: {checks} checks executed, "
+    print(f"  Adversarial controls v1.4.8: {checks} checks executed, "
           f"all passing; severity table restored "
           f"({sorted(STATUS_SEVERITY)}).")
     return checks
@@ -2114,7 +2157,7 @@ def show_adversarial_controls_v139():
 # over random roots is quoted from a one-off measurement; closes
 # when the program can regenerate it on demand.
 def main():
-    print("Hierarchical evidence tracker — v1.4.7 (chip geometry, no raw data)")
+    print("Hierarchical evidence tracker — v1.4.8 (chip geometry, no raw data)")
     print("1024D binary hypervectors, diagnostic threshold 0.676, chain by bundling.")
     print("v1.3: governance layer added (HSDM skeleton); verdicts unchanged.")
     print(f"  {GATE_LINE}")
@@ -2160,7 +2203,7 @@ def main():
     show_adversarial_controls_v139()
     print("  Test G (model) numbers: responders +1.06 open vs +0.34 naloxone")
     print("  (-68%); same suggestion, +1.06 responders vs -0.92 nocebo-leaning.")
-    print("\nv1.4.7: adjacency and a valid chain origin are part of the central relation validation, so a jump across rungs and a chain without origin never read admissible per link or in the CLI report. Case A stays TRACKING GAP, analogy links marked, never sold as one system.")
+    print("\nv1.4.8: analogy and hypothesis links never read as a surviving compatible participation hypothesis, and a duplicated level identifier is rejected in direct per-link queries before any dictionary is built. Case A stays TRACKING GAP, analogy links marked, never sold as one system.")
     print("What governance adds: admissibility per claim (a measured")
     print("signature is admissible for occurrence, restricted for")
     print("participation, insufficient for causality), a competing-")

@@ -1,5 +1,31 @@
 # Changelog
 
+## v1.4.8, 2026-12-15
+
+Eighth adversarial audit defects closed. The hypothesis tree
+now treats a non-closing link as what it is: analogy and
+hypothesis links never return H1 as a surviving compatible
+participation hypothesis, with measured, reported or
+reproduced ends alike. H1 reads not applicable as
+participation, the scientific hypothesis is neither confirmed
+nor falsified by the link type, and the alternatives stay
+preserved. A duplicated level identifier t is rejected in
+the central relation validation before any dictionary keyed
+by t is built, so direct admissibility, hypothesis tree and
+veto queries on a duplicated record fail closed instead of
+silently keeping the last record. The two adversarial tests
+were written before the fix and failed on v1.4.7. Verdict diff
+against v1.4.7: every built-in verdict outcome identical,
+examples included; the ablation is unchanged, 0 of 15 cases
+differ between full and recompute without threshold. Named
+output changes: non-closing links in the hypothesis tree now
+read not applicable as participation where they read
+surviving restricted compatible, and duplicated t queries
+read restricted or inconclusive naming the duplicate where
+they read admissible or surviving. 27 unit tests pass, normal
+and under python -O; 71 adversarial checks and 7 invariants
+pass.
+
 ## v1.4.7, 2026-12-15
 
 Seventh adversarial audit counterexamples closed. Adjacency and a
