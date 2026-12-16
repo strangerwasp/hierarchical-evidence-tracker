@@ -227,6 +227,22 @@ mechanism.
       ...
     VERDICT: COHERENT (model verdict only, not biological proof)
 
+## Coupling with agents and models
+
+The tracker can sit as a gate in workflows that include
+language models, calibrated machine learning systems, or
+networks of agents: encode the claims after the results are
+in, run one command, and only chains that close may propagate
+as premises or carry a name at the top rung. The contract,
+status attribution rules, verdict handling, and the directed
+audit protocol for model auditors are in
+[AGENT_PROTOCOL.md](AGENT_PROTOCOL.md). A synthetic dry test
+of the gate mechanics in an agent network, scripted agents and
+honest limits included, is in
+[examples/agent_network/](examples/agent_network/README.md),
+with a worked claim in
+`examples/agent_network/example-claim.json`.
+
 ## Limits
 
 Read [LIMITS.md](LIMITS.md) before citing a verdict. The short

@@ -1,0 +1,75 @@
+{
+  "levels": [
+    {
+      "evidence": "model run log run-2026-12-16-001, seed 42, output hash recorded in the run record",
+      "field": "base value produced by a model run, not measured",
+      "label": "quantum",
+      "relation": "origin",
+      "root": "AGENT_EXAMPLE_QUANTUM",
+      "status": "simulated",
+      "system_id": "agent-example-system",
+      "t": 0
+    },
+    {
+      "evidence": "instrument output file atomic-001.csv, hash recorded in the run record",
+      "field": "atomic value measured by the named instrument",
+      "label": "atomic",
+      "relation": "correlation",
+      "root": "AGENT_EXAMPLE_ATOMIC",
+      "status": "measured",
+      "system_id": "agent-example-system",
+      "t": 1
+    },
+    {
+      "evidence": "assay output file molecular-001.csv, hash recorded in the run record",
+      "field": "molecular value measured by the named assay",
+      "label": "molecular",
+      "relation": "correlation",
+      "root": "AGENT_EXAMPLE_MOLECULAR",
+      "status": "measured",
+      "system_id": "agent-example-system",
+      "t": 2
+    },
+    {
+      "evidence": "rerun of the source script at the pinned commit, log in the run record",
+      "field": "genomic value reproduced under the source author code",
+      "label": "genomic",
+      "relation": "correlation",
+      "root": "AGENT_EXAMPLE_GENOMIC",
+      "status": "reproduced_author_code",
+      "system_id": "agent-example-system",
+      "t": 3
+    },
+    {
+      "evidence": "assay output file cellular-001.csv, hash recorded in the run record",
+      "field": "cellular value measured by the named assay",
+      "label": "cellular",
+      "relation": "correlation",
+      "root": "AGENT_EXAMPLE_CELLULAR",
+      "status": "measured",
+      "system_id": "agent-example-system",
+      "t": 4
+    },
+    {
+      "evidence": "assay output file tissue-001.csv, hash recorded in the run record",
+      "field": "tissue value measured by the named assay",
+      "label": "tissue",
+      "relation": "correlation",
+      "root": "AGENT_EXAMPLE_TISSUE",
+      "status": "measured",
+      "system_id": "agent-example-system",
+      "t": 5
+    },
+    {
+      "evidence": "named source, not verified in this run",
+      "field": "organism level outcome as reported by the cited source",
+      "label": "organismal",
+      "relation": "correlation",
+      "root": "AGENT_EXAMPLE_ORGANISMAL",
+      "status": "reported",
+      "system_id": "agent-example-system",
+      "t": 6
+    }
+  ],
+  "name": "Agent claim example: model output at the base, measured top"
+}

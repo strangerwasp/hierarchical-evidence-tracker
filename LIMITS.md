@@ -38,6 +38,19 @@ statuses across a ladder of levels. It does not measure the world.
   not verify the evidence document behind the kind.
 - The base of the built-in ladder stays open. The bottleneck is
   data at the lowest levels, not governance.
+- Agent coupling inherits the same boundary. In a network of
+  agents the gate blocks declared weakness from propagating as
+  a premise, and agreement between agents promotes nothing:
+  concordance is analogy between systems, never correlation
+  inside one. It does not detect forged status. A forged
+  `measured` chain closes, and in a dense network one forged
+  premise contaminates honest descendants, so the forged
+  fraction amplifies. The protocol therefore requires status
+  tied to a verifiable artifact and separation between the
+  agent that proposes a claim and whoever declares its status.
+  See [AGENT_PROTOCOL.md](AGENT_PROTOCOL.md) and the synthetic
+  dry test in examples/agent_network/, whose limits are stated
+  in its README.
 
 ## Five open items, counted as sorry in the code
 
