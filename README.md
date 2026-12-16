@@ -60,6 +60,12 @@ functional unit of the organism. The mapping follows the
 measurement, not the name of the object. A case declares its
 levels. It never reorders the ladder.
 
+![The ladder, weak-base example](figures/ladder.svg)
+
+*The seven levels with the statuses of `examples/weak-base.json`.
+A simulated base keeps the gate open to a TRACKING GAP verdict,
+however measured the top looks.*
+
 ## Status and severity
 
 Each level carries one evidence status. Severity decides how far
@@ -78,6 +84,12 @@ fails closed.
 
 Inference is an explicit state, not a silent promotion. A score
 such as 0.90 is not 90 percent probability.
+
+![Severity by status](figures/severity.svg)
+
+*Severity per status, from the single table in the code. Only
+severity 0, reserved to `measured`, can close. An unregistered
+status has infinite severity and fails closed.*
 
 ## System identity and typed relations
 
@@ -111,6 +123,11 @@ evidence is registered. COHERENT grants none of the three. It is
 a structural verdict over declared statuses: every level
 supplied, chain integrity recomputed, no weak or non-closing
 link.
+
+![The gate](figures/gate.svg)
+
+*The gate checks. Every check must pass for COHERENT. Any
+failure returns TRACKING GAP with the failing link named.*
 
 ## Resonance: diagnostic, out of the gate
 
