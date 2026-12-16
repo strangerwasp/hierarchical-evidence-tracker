@@ -9,7 +9,7 @@ probability. Inference is an explicit state. The instrument can
 reject its own builder's interpretation: a chain favourable to the
 author's theory on a weak base returns TRACKING GAP.
 
-Version 1.4.8. Python 3, standard library only. No install step.
+Version 1.4.9. Python 3, standard library only. No install step.
 
 ## Run it
 

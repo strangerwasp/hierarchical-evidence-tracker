@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Tests. Run: python3 -m unittest -v"""
+import contextlib
+import io
 import json
 import pathlib
 import subprocess
@@ -360,3 +362,39 @@ class TestV148Adversarial(unittest.TestCase):
         veto = tracker.veto_decision(dup, 0, 1, 0.9)
         self.assertFalse(veto.startswith("NO_OBJECTION"), veto)
         self.assertIn("duplicate", veto.lower())
+
+
+class TestV149Adversarial(unittest.TestCase):
+    def test_non_integer_endpoints_rejected_in_direct_queries(self):
+        # Ninth audit: True == 1 and 1.0 == 1 in Python, so a
+        # boolean or float endpoint silently named t1 in direct
+        # per-link queries, and a string endpoint crashed. Exact
+        # integers only, in every consumer of the central
+        # validation: admissibility, hypothesis tree, precision
+        # profile and veto.
+        levels = [(t, f"level{t}", f"ROOT_{t}", "field", "measured",
+                   "evidence", "sys",
+                   "origin" if t == 0 else "correlation")
+                  for t in range(7)]
+        for bad in (True, False, 1.0, "1"):
+            adm = tracker.admissibility(levels, 0, bad, 0.9)
+            self.assertNotEqual(adm["occurrence"], "admissible", bad)
+            self.assertIn("exact integer", adm["occurrence"], bad)
+            self.assertNotIn("compatible", adm["participation"], bad)
+            hyps = dict(tracker.competing_hypotheses(
+                "Synthetic", levels, 0, bad, 0.9))
+            h1 = hyps["H1 real participation"].lower()
+            self.assertNotIn("surviving", h1, bad)
+            self.assertIn("exact integer", h1, bad)
+            veto = tracker.veto_decision(levels, 0, bad, 0.9)
+            self.assertFalse(veto.startswith("NO_OBJECTION"), (bad, veto))
+            self.assertIn("exact integer", veto, bad)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                tracker.precision_profile(levels, [(0, bad, 0.9)])
+            profile = out.getvalue()
+            self.assertIn("exact integer", profile, bad)
+            self.assertNotIn("participation=compatible", profile, bad)
+        # The happy case still reads admissible with exact ints.
+        adm = tracker.admissibility(levels, 0, 1, 0.9)
+        self.assertEqual(adm["occurrence"], "admissible")

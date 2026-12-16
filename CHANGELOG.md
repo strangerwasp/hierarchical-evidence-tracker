@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.4.9, 2026-12-15
+
+Ninth adversarial audit defect closed. Direct per-link queries
+now require exact-integer endpoints in the central relation
+validation: True, False, 1.0 and "1" fail closed in
+admissibility, the hypothesis tree, the precision profile and
+the veto, instead of a boolean or float silently naming t1
+(True == 1 and 1.0 == 1 in Python) or a string endpoint
+crashing the comparison. The adversarial test was written
+before the fix and failed on v1.4.8 with admissible on True.
+Verdict diff against v1.4.8: every built-in verdict outcome
+identical, examples included; the ablation is unchanged, 0 of
+15 cases differ between full and recompute without threshold.
+Named output change: a non-integer endpoint query now reads
+restricted, inconclusive or suspension naming the exact-integer
+rule, where it read admissible, surviving or no objection, and
+a string endpoint no longer raises. 28 unit tests pass, normal
+and under python -O; 71 adversarial checks and 7 invariants
+pass.
+
 ## v1.4.8, 2026-12-15
 
 Eighth adversarial audit defects closed. The hypothesis tree

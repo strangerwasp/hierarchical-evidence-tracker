@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Hierarchical evidence tracker, v1.4.8.
+Hierarchical evidence tracker, v1.4.9.
 
 A minimal scalar tracker: a ladder of levels t0 to t6, an evidence
 status per level, and a gate that blocks closure on a simulated,
@@ -157,7 +157,8 @@ def _duplicate_t_problem(rows):
 def _link_relation_problem(rows, a, b):
     """Central relation validation for one link (v1.4.6, sixth
     audit; adjacency and chain origin added v1.4.7, seventh;
-    duplicate t rejected v1.4.8, eighth). Returns (kind, message): kind None for a closing
+    duplicate t rejected v1.4.8, eighth; exact-integer
+    endpoints v1.4.9, ninth). Returns (kind, message): kind None for a closing
     correlation inside one system, "nonclosing" for a marked
     analogy/hypothesis link, "invalid" for a relation claim the
     data model refuses (correlation across systems, unnamed
@@ -167,6 +168,17 @@ def _link_relation_problem(rows, a, b):
     admissibility, precision_profile and veto_decision all
     consume this one result, so no per-link output can call
     admissible what the global verdict rejects."""
+    # v1.4.9 (ninth audit): endpoints are exact integers only.
+    # True == 1 and 1.0 == 1 in Python, so a boolean or float
+    # endpoint silently named t1 in a direct query, and a
+    # string endpoint crashed the comparison. Type is checked
+    # here, in the central validation, before any dictionary
+    # lookup, so every consumer fails closed the same way.
+    if type(a) is not int or type(b) is not int:
+        return ("invalid",
+                f"link endpoints must be exact integers, got "
+                f"{a!r} and {b!r}; a boolean, float or string "
+                f"endpoint names no rung")
     dup = _duplicate_t_problem(rows)
     if dup:
         return ("invalid", dup)
@@ -1850,7 +1862,7 @@ def show_adversarial_controls_v139():
     import contextlib
     import io
     global KNOWN_STATUSES, WEAK_BASE, WEAK_REACH, CANONICAL_STATUSES
-    print("\n=== Adversarial controls v1.4.8 (SYNTHETIC — not data) ===")
+    print("\n=== Adversarial controls v1.4.9 (SYNTHETIC — not data) ===")
     saved = (dict(STATUS_SEVERITY), set(KNOWN_STATUSES),
              set(WEAK_BASE), set(WEAK_REACH),
              frozenset(CANONICAL_STATUSES))
@@ -2146,7 +2158,7 @@ def show_adversarial_controls_v139():
         STATUS_SEVERITY.clear(); STATUS_SEVERITY.update(saved[0])
         KNOWN_STATUSES, WEAK_BASE, WEAK_REACH = saved[1], saved[2], saved[3]
         CANONICAL_STATUSES = saved[4]
-    print(f"  Adversarial controls v1.4.8: {checks} checks executed, "
+    print(f"  Adversarial controls v1.4.9: {checks} checks executed, "
           f"all passing; severity table restored "
           f"({sorted(STATUS_SEVERITY)}).")
     return checks
@@ -2157,7 +2169,7 @@ def show_adversarial_controls_v139():
 # over random roots is quoted from a one-off measurement; closes
 # when the program can regenerate it on demand.
 def main():
-    print("Hierarchical evidence tracker — v1.4.8 (chip geometry, no raw data)")
+    print("Hierarchical evidence tracker — v1.4.9 (chip geometry, no raw data)")
     print("1024D binary hypervectors, diagnostic threshold 0.676, chain by bundling.")
     print("v1.3: governance layer added (HSDM skeleton); verdicts unchanged.")
     print(f"  {GATE_LINE}")
@@ -2203,7 +2215,7 @@ def main():
     show_adversarial_controls_v139()
     print("  Test G (model) numbers: responders +1.06 open vs +0.34 naloxone")
     print("  (-68%); same suggestion, +1.06 responders vs -0.92 nocebo-leaning.")
-    print("\nv1.4.8: analogy and hypothesis links never read as a surviving compatible participation hypothesis, and a duplicated level identifier is rejected in direct per-link queries before any dictionary is built. Case A stays TRACKING GAP, analogy links marked, never sold as one system.")
+    print("\nv1.4.9: direct per-link queries require exact-integer endpoints, so a boolean, float or string endpoint names no rung and fails closed in admissibility, the hypothesis tree, the precision profile and the veto. Case A stays TRACKING GAP, analogy links marked, never sold as one system.")
     print("What governance adds: admissibility per claim (a measured")
     print("signature is admissible for occurrence, restricted for")
     print("participation, insufficient for causality), a competing-")
