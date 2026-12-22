@@ -243,6 +243,18 @@ honest limits included, is in
 with a worked claim in
 `examples/agent_network/example-claim.json`.
 
+## Agent skills and artifact security
+
+The tracker audits claims. It does not certify that a skill, plugin,
+repository, template, or instruction bundle is safe to install or execute.
+For that separate chain, provenance, identity, contents, permissions,
+execution, consequence, and rollback, see the complementary
+[Hierarchical Track Skills](https://github.com/strangerwasp/hierarchical-track-skills)
+security protocol for agent skills.
+
+Do not install first and audit later. A leaderboard, install count, star
+count, familiar name, or polished README is a sign, not ballast.
+
 ## Limits
 
 Read [LIMITS.md](LIMITS.md) before citing a verdict. The short
